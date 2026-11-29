@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -122,27 +123,32 @@ def load(path: Path, sample_rate: int | None = None, channels: int | None = None
         info = probe(path)
         sample_rate = sample_rate or info.sample_rate or 48_000
         channels = channels or min(max(info.channels, 1), 2)
-    args = [
-        ffmpeg_path(),
-        "-v",
-        "error",
-        "-nostdin",
-        "-i",
-        str(path),
-        "-vn",
-        "-f",
-        "f32le",
-        "-ac",
-        str(channels),
-        "-ar",
-        str(sample_rate),
-        "-af",
-        "aresample=resampler=soxr",
-        "pipe:1",
-    ]
-    raw = _run(args)
-    data = np.frombuffer(raw, dtype=np.float32).reshape(-1, channels)
-    return AudioBuffer(data.copy(), sample_rate)
+    # Decode to a temporary raw file rather than a pipe: binary stdout pipes are unreliable on Windows
+    # (for example through package manager shims), while files behave the same everywhere.
+    with tempfile.TemporaryDirectory(prefix="music-editor-") as tmp:
+        raw_path = Path(tmp) / "decoded.f32"
+        base = [
+            ffmpeg_path(),
+            "-v",
+            "error",
+            "-nostdin",
+            "-y",
+            "-i",
+            str(path),
+            "-vn",
+            "-ac",
+            str(channels),
+            "-ar",
+            str(sample_rate),
+        ]
+        out = ["-f", "f32le", "-c:a", "pcm_f32le", str(raw_path)]
+        try:
+            _run([*base, "-af", "aresample=resampler=soxr", *out])
+        except AudioIOError:
+            # Some FFmpeg builds have no soxr; fall back to the built-in resampler.
+            _run([*base, *out])
+        data = np.fromfile(raw_path, dtype=np.float32)
+    return AudioBuffer(data.reshape(-1, channels).copy(), sample_rate)
 
 
 def _fix_channels(buf: AudioBuffer, channels: int | None) -> AudioBuffer:
