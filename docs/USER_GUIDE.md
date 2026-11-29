@@ -1,0 +1,43 @@
+# User guide and manual test checklist
+
+## Step 1: try these on your own computer
+
+Run the app with `python -m music_editor` (see the README for setup).
+
+**Opening**
+- [ ] Open an MP3 with Ctrl+O. The waveform appears within about 2 seconds.
+- [ ] Drag a video file (MP4) onto the window. Its sound opens.
+- [ ] File > Open recent lists the files you opened.
+
+**Downloading**
+- [ ] Copy a TikTok or YouTube link, open the Downloads panel (Ctrl+D) and press Paste. Title and
+      thumbnail show.
+- [ ] Tick "Only grab part of it", enter 0:10 and 0:25, and download. Only that part arrives.
+- [ ] Queue two links at once; cancel one.
+- [ ] Try a private or deleted link: you get a plain message, not an error dump.
+- [ ] Press "Update downloader" once.
+
+**Editing**
+- [ ] Drag to select, press Space to play, L to loop the selection.
+- [ ] Cut (Ctrl+X), move the cursor, paste (Ctrl+V). Undo and redo with Ctrl+Z / Ctrl+Shift+Z.
+- [ ] Click an older step in the History panel to jump back.
+- [ ] Fade in, fade out, normalise, reverse. Listen for clicks at the edits; turn on
+      View > Snap to zero crossings if you hear any.
+- [ ] Press M during playback to drop a marker; select a part and press Ctrl+R for a region.
+- [ ] Turn on the spectrogram (Ctrl+Shift+G) and see where the vocal starts.
+
+**Exporting**
+- [ ] Export a selection as MP3 320 and open it in another player.
+- [ ] Export regions as separate WAV files.
+- [ ] Export with "Normalise loudness to -14 LUFS" ticked.
+
+**Layout**
+- [ ] On your laptop screen, nothing is cut off. Make the window half the screen: panels fold into icons
+      on the sides and the transport bar wraps to two rows.
+- [ ] Settings (Ctrl+,): switch to the light theme, change the accent, try UI scale 125%.
+- [ ] F11 for focus mode, Ctrl+K for the command search.
+
+**Safety**
+- [ ] Make an edit, then close the app from the task manager. Reopen it: it offers to recover your work.
+
+Tell me anything that sounds wrong, feels slow, or looks cut off, with a screenshot if you can.
