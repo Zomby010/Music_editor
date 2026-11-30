@@ -74,5 +74,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]" "audio-separator[cpu]>=0.49"
+      - name: Check the AI Pack imports
+        run: python -c "from audio_separator.separator import Separator; print('audio-separator OK')"
       - name: Real split with the fast model
         run: pytest -q -m ai

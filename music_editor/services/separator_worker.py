@@ -19,8 +19,17 @@ def main(argv: list[str]) -> int:
     args = json.loads(argv[1])
     try:
         from audio_separator.separator import Separator
-    except ImportError:
-        emit("error", message="The AI Pack isn't installed. Use AI > Install AI Pack.")
+    except ImportError as exc:
+        missing = getattr(exc, "name", None) or ""
+        if not missing or missing.startswith("audio_separator"):
+            emit("error", message="The AI Pack isn't installed. Use AI > Install AI Pack.", details=str(exc))
+        else:
+            # audio-separator is there but one of its parts failed to load.
+            emit(
+                "error",
+                message=f"The AI Pack is incomplete ({exc}). Reinstall it from AI > Install AI Pack.",
+                details=traceback.format_exc(),
+            )
         return 2
     try:
         emit("progress", value=0.03, text="Loading model")
