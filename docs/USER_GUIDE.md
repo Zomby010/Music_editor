@@ -74,3 +74,24 @@ Tell me anything that sounds wrong, feels slow, or looks cut off, with a screens
 - [ ] Audio > Pitch and speed: try each mode. Audio > Learn noise from selection, then Reduce noise.
 - [ ] Tools > Generate sound: make an 808 and a riser. Tools > Record with a 1 bar count in.
 - [ ] If you have a MIDI pad controller: `pip install mido python-rtmidi`, pick it on the Pads screen.
+
+## Step 4: export, library and installers
+
+- [ ] File > Export, pick "Clipping editor", choose a hand off folder and export a region. Check the WAV
+      and the `.wav.json` next to it (BPM, key, markers, beats). Export again: the folder is remembered.
+- [ ] Pick "TikTok / Reels / Shorts 15s" on a long song: the file is 15 s with a fade. Try "TikTok loop
+      15s" and play the file on repeat: the end should flow into the start.
+- [ ] Read the loudness line at the bottom of the export window, then the before and after line in the
+      status bar after exporting.
+- [ ] Fill in the "Tags and cover" tab (with a cover image) and check the tags in your music player.
+- [ ] Pick "Video MP4 (waveform)" and play the MP4.
+- [ ] Change some settings and press "Save as preset...". Reopen the export window and find it (marked ★).
+- [ ] File > Batch export: try all regions, all stems after a split, all pads, and a folder of files.
+- [ ] File > Add folder to library, pick a sample folder. Search, filter by kind and BPM, click to preview
+      (tick "Preview at project tempo" for loops), double click to open, right click to rate, favourite or
+      tag, drag a sound onto a pad or into another app.
+- [ ] Download something: it appears in the library.
+- [ ] Help > Check for updates.
+- [ ] Install from the release page: Windows setup or portable zip, or the Linux AppImage
+      (`chmod +x MusicEditor-*.AppImage`). Split a song: the app downloads the AI Pack zip once.
+- [ ] Double click `Open project.mep` inside a saved project folder (Windows installer).

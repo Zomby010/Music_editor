@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -126,6 +127,8 @@ class InstallAIPackDialog(QDialog):
         text.setWordWrap(True)
         lay.addWidget(text)
         self.gpu = QCheckBox("I have an NVIDIA graphics card (install the faster GPU version)")
+        # Installed builds download the prebuilt CPU pack; the GPU version needs a Python install.
+        self.gpu.setVisible(not getattr(sys, "frozen", False))
         lay.addWidget(self.gpu)
         self.bar = QProgressBar()
         self.bar.setRange(0, 1000)

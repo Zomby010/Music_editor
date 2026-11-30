@@ -53,6 +53,7 @@ _PATHS: dict[str, str] = {
         '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/>'
         '<rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>'
     ),
+    "library": '<path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-1 2.5 15.5-3.5 1z"/>',
     "record": '<circle cx="12" cy="12" r="6" fill="currentColor"/>',
     "split": '<path d="M12 3v6M12 9 5 16M12 9l7 7M12 9v12"/>'
     '<circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/>',

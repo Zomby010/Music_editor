@@ -39,6 +39,10 @@ class Settings:
     last_export_format: str = "wav"
     last_export_bitrate: int = 320
     last_export_bit_depth: int = 24
+    last_export_preset: str = ""
+    handoff_folder: str = ""  # where the "Clipping editor" preset drops files
+    metadata: dict[str, dict[str, str]] = field(default_factory=dict)  # tags remembered per project / file
+    library_on_export: bool = True  # add every export to the sound library
     # Lists
     recent_files: list[str] = field(default_factory=list)
 

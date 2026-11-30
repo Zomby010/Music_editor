@@ -86,6 +86,7 @@ class QueueItem(QFrame):
 
 class DownloaderPanel(QWidget):
     openRequested = Signal(Path, object)  # path, SourceInfo
+    downloaded = Signal(Path)  # each finished download, for the library
 
     def __init__(self, settings: Settings, jobs: JobRunner, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -364,6 +365,7 @@ class DownloaderPanel(QWidget):
             item.open_btn.show()
             item.open_btn.clicked.connect(lambda: self._open_result(result))
             self.refresh_history()
+            self.downloaded.emit(result.path)
             if self.open_after.isChecked():
                 self._open_result(result)
 

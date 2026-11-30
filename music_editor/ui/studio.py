@@ -857,9 +857,12 @@ class StudioMixin:
             with contextlib.suppress(OSError, ValueError, KeyError):
                 self.set_kit(Kit.load(Path(project.kit_folder)))
 
-    def open_project(self: MainWindow) -> None:
-        projects_dir().mkdir(parents=True, exist_ok=True)
-        folder = QFileDialog.getExistingDirectory(self, "Open a project (.mep folder)", str(projects_dir()))
+    def open_project(self: MainWindow, folder: Path | str | None = None) -> None:
+        if not folder:
+            projects_dir().mkdir(parents=True, exist_ok=True)
+            folder = QFileDialog.getExistingDirectory(
+                self, "Open a project (.mep folder)", str(projects_dir())
+            )
         if not folder:
             return
         path = Path(folder)
