@@ -256,6 +256,10 @@ def estimate_seconds(spec: ModelSpec, duration: float, hw: Hardware) -> float:
     return max(3.0, spec.speed * duration / hw.speedup + 4.0)
 
 
+# audio-separator imports these but does not list them, and newer librosa no longer pulls them in.
+AI_PACK_EXTRAS = ["audioread"]
+
+
 def pip_command(gpu: bool) -> list[str]:
     extra = "gpu" if gpu else "cpu"
     if sys.platform == "win32" and not gpu:
@@ -269,6 +273,7 @@ def pip_command(gpu: bool) -> list[str]:
         "--target",
         str(ai_pack_dir()),
         f"audio-separator[{extra}]>=0.49",
+        *AI_PACK_EXTRAS,
     ]
 
 

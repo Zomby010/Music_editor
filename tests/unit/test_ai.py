@@ -144,6 +144,7 @@ def test_pip_command_targets_user_folder():
     cmd = ai.pip_command(gpu=False)
     assert "--target" in cmd and str(ai.ai_pack_dir()) in cmd
     assert any("audio-separator[cpu]" in c for c in cmd)
+    assert "audioread" in cmd  # imported by audio-separator but not declared by it
 
 
 def test_mix_stems_mute_solo_volume():
