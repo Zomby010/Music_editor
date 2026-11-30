@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Music Editor
+GenericName=Sound workshop
+Comment=Download, edit, split and create audio
+Exec=music-editor %F
+Icon=music-editor
+Terminal=false
+Categories=AudioVideo;Audio;AudioVideoEditing;
+MimeType=audio/wav;audio/x-wav;audio/mpeg;audio/flac;audio/ogg;audio/mp4;
+Keywords=audio;music;editor;sampler;stems;
+StartupWMClass=music-editor

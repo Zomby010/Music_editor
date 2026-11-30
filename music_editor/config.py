@@ -8,7 +8,8 @@ from pathlib import Path
 
 APP_NAME = "Music Editor"
 APP_ID = "music-editor"
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
+GITHUB_REPO = "Zomby010/Music_editor"
 DEFAULT_SAMPLE_RATE = 48_000
 
 

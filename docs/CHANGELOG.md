@@ -53,3 +53,26 @@
   split (Ctrl+E), clip gain, undo; bars and beats ruler; mixdown to the editor or a file.
 - Projects saved as `.mep` folders (project.json, assets, renders, stems, kit) with a schema version and
   migration.
+
+## 0.4.0 – Step 4: export, library and installers
+
+- Export presets: Clipping editor (WAV 48 kHz 24 bit, -14 LUFS, -1 dBTP, `{project}_{region}_{date}`, to a
+  remembered hand off folder, with a sidecar JSON of BPM, key, markers and beat times), TikTok / Reels /
+  Shorts 15, 30 and 60 s with fade out, a seamless 15 s loop (loop point finder), YouTube, SoundCloud
+  lossless and loud, Spotify via distributor, and MP4 video with the cover image or a moving waveform.
+  Every field is editable and "Save as preset" adds your own.
+- True peak limiting (4x oversampled) after loudness normalising.
+- Loudness report (integrated, short term max, true peak, loudness range) before export and before and
+  after in the status bar.
+- Tags and cover art for MP3, WAV, FLAC, OGG, Opus and M4A, remembered per file.
+- Batch export with one preset: all regions, all stems, all pads, or every file in a folder.
+- Sound library (Ctrl+Shift+L): indexes chosen folders, every download and every export into SQLite with
+  BPM, key, kind (loop, one-shot, vocal, fx, song), "has vocals", tags, rating and favourites. Search and
+  filter, preview on click (optionally stretched to the project tempo), double click to open, drag out as
+  files, load onto a pad or the timeline.
+- Help > Check for updates against GitHub Releases (only when you click).
+- Installers: Windows setup (Start menu, desktop icon, `.mep` association, uninstaller that keeps your work
+  and asks before deleting settings) and portable zip; Linux AppImage with a desktop entry and icon. FFmpeg
+  is bundled. Installed builds download the AI Pack as a ready made zip, with resume.
+- `--version` and `--self-test` command line flags. A release workflow builds everything when a `v*` tag
+  is pushed; CI builds and self tests the Linux AppImage on every pull request.

@@ -20,6 +20,18 @@ from music_editor.core.audio_buffer import AudioBuffer
 from music_editor.core.sequencer import Sequencer
 
 SCHEMA_VERSION = 2
+OPEN_FILE = "Open project.mep"
+
+
+def project_folder(path: Path) -> Path:
+    """The project folder for a `.mep` folder or the launcher file inside it."""
+    return path.parent if path.is_file() else path
+
+
+def is_project(path: Path) -> bool:
+    return (project_folder(path) / "project.json").is_file()
+
+
 TRACK_COLORS = ["#ff9f1c", "#2ec4b6", "#e71d36", "#b388eb", "#ffd166", "#06d6a0", "#ef476f", "#4cc9f0"]
 
 
@@ -317,6 +329,10 @@ class Project:
         tmp = folder / "project.json.tmp"
         tmp.write_text(json.dumps(self.to_json(), indent=2), encoding="utf-8")
         tmp.replace(folder / "project.json")
+        # A folder can't have a file association, so a small launcher file opens the project on double click.
+        launcher = folder / OPEN_FILE
+        if not launcher.exists():
+            launcher.write_text("Double click to open this project in Music Editor.\n", encoding="utf-8")
         self.path = folder
         return folder
 
@@ -324,6 +340,7 @@ class Project:
     def load(cls, folder: Path) -> Project:
         import soundfile as sf
 
+        folder = project_folder(folder)
         data = migrate(json.loads((folder / "project.json").read_text(encoding="utf-8")))
         p = cls(
             name=str(data["name"]),

@@ -285,10 +285,7 @@ def install_ai_pack(
     About 1 GB on CPU, 3 GB with NVIDIA support. Returns a message for the user.
     """
     if getattr(sys, "frozen", False):
-        raise AIError(
-            "This build gets the AI Pack from the installer page. Download 'AI Pack' from "
-            "the GitHub release and unzip it into " + str(ai_pack_dir())
-        )
+        return install_ai_pack_zip(progress, cancel)
     ai_pack_dir().mkdir(parents=True, exist_ok=True)
     proc = subprocess.Popen(
         pip_command(gpu),
@@ -312,6 +309,62 @@ def install_ai_pack(
                 progress(min(0.95, done / 60), line[:90])
     if proc.wait() != 0:
         raise AIError("AI Pack install failed: " + " ".join(tail[-2:]))
+    if progress:
+        progress(1.0, "Installed")
+    return "AI Pack installed."
+
+
+def ai_pack_zip_url(version: str = config.APP_VERSION) -> str:
+    os_name = "windows" if sys.platform == "win32" else "linux"
+    return (
+        f"https://github.com/{config.GITHUB_REPO}/releases/download/v{version}/"
+        f"MusicEditor-AI-Pack-{version}-{os_name}-cpu.zip"
+    )
+
+
+def install_ai_pack_zip(
+    progress: Callable[[float, str], None] | None = None,
+    cancel: Event | None = None,
+    url: str | None = None,
+) -> str:
+    """Installed builds have no pip: download the prebuilt AI Pack zip from the release and unzip it.
+
+    The download resumes where it stopped if it is interrupted.
+    """
+    import urllib.request
+    import zipfile
+
+    url = url or ai_pack_zip_url()
+    part = config.data_dir() / "ai_pack.zip.part"
+    part.parent.mkdir(parents=True, exist_ok=True)
+    have = part.stat().st_size if part.exists() else 0
+    req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            resumed = r.status == 206
+            total = int(r.headers.get("Content-Length", 0)) + (have if resumed else 0)
+            mode = "ab" if resumed else "wb"
+            done = have if resumed else 0
+            with open(part, mode) as f:
+                while chunk := r.read(1 << 20):
+                    if cancel is not None and cancel.is_set():
+                        raise AIError("AI Pack download paused. Start it again to continue.")
+                    f.write(chunk)
+                    done += len(chunk)
+                    if progress and total:
+                        progress(0.9 * done / total, f"Downloading AI Pack: {done >> 20} of {total >> 20} MB")
+    except OSError as e:
+        raise AIError(f"Couldn't download the AI Pack ({e}). Check your connection and try again.") from e
+    if progress:
+        progress(0.92, "Unpacking")
+    try:
+        with zipfile.ZipFile(part) as z:
+            z.extractall(ai_pack_dir())
+    except zipfile.BadZipFile as e:
+        part.unlink(missing_ok=True)
+        raise AIError("The AI Pack download was damaged. Please try again.") from e
+    part.unlink(missing_ok=True)
+    ensure_ai_path()
     if progress:
         progress(1.0, "Installed")
     return "AI Pack installed."

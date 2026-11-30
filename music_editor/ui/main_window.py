@@ -35,19 +35,22 @@ from PySide6.QtWidgets import (
 )
 
 from music_editor import config
-from music_editor.core import edits, io
+from music_editor.core import edits, io, library
 from music_editor.core.audio_buffer import AudioBuffer
 from music_editor.core.document import Document, SourceInfo
 from music_editor.core.history import History
-from music_editor.services import ai
+from music_editor.core.metadata import Metadata
+from music_editor.core.render import ExportPreset
+from music_editor.services import ai, exporter
 from music_editor.services.jobs import Job, JobRunner
 from music_editor.services.playback import PlaybackEngine
 from music_editor.services.settings import Settings
 from music_editor.ui.dialogs.ai_dialogs import InstallAIPackDialog, ModelManagerDialog, SplitDialog
 from music_editor.ui.dialogs.command_palette import CommandPalette
-from music_editor.ui.dialogs.export_dialog import ExportDialog
+from music_editor.ui.dialogs.export_dialog import BatchExportDialog, ExportDialog
 from music_editor.ui.dialogs.settings_dialog import SettingsDialog
 from music_editor.ui.icons import icon
+from music_editor.ui.library_ui import LibraryMixin
 from music_editor.ui.panels.downloader_panel import DownloaderPanel
 from music_editor.ui.panels.side_panels import HistoryPanel, InspectorPanel, MarkersPanel
 from music_editor.ui.panels.stems_panel import StemsPanel
@@ -71,7 +74,7 @@ def resolve_theme(choice: str) -> str:
     return "dark" if hints.colorScheme() != Qt.ColorScheme.Light else "light"
 
 
-class MainWindow(StudioMixin, QMainWindow):
+class MainWindow(StudioMixin, LibraryMixin, QMainWindow):
     def __init__(self, settings: Settings | None = None) -> None:
         super().__init__()
         self.settings = settings or Settings.load()
@@ -256,6 +259,7 @@ class MainWindow(StudioMixin, QMainWindow):
         a("models", "AI &models...", self.show_models)
         a("install_ai", "&Install AI Pack...", self.install_ai)
         self._build_studio_actions()
+        self._build_library_actions()
 
     def _with_doc(self, fn: Callable[[Document], Any]) -> None:
         if self.doc:
@@ -355,12 +359,13 @@ class MainWindow(StudioMixin, QMainWindow):
             lambda vis: vis and self.downloader.autofill_from_clipboard()
         )
         self._build_studio_docks()
+        self._build_library_dock()
 
     def _build_menus(self) -> None:
         a = self.actions_by_name
         mb = self.menuBar()
         m = mb.addMenu("&File")
-        for k in ("open", "download"):
+        for k in ("open", "download", "library", "library_add_folder"):
             m.addAction(a[k])
         self.recent_menu = m.addMenu("Open &recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent)
@@ -368,7 +373,7 @@ class MainWindow(StudioMixin, QMainWindow):
         for k in ("new_project", "open_project", "save_project", "save_project_as"):
             m.addAction(a[k])
         m.addSeparator()
-        for k in ("save_copy", "export", "export_regions"):
+        for k in ("save_copy", "export", "export_regions", "batch_export"):
             m.addAction(a[k])
         m.addSeparator()
         m.addAction(a["close"])
@@ -484,7 +489,7 @@ class MainWindow(StudioMixin, QMainWindow):
         m.addAction(self.dock_slicer.toggleViewAction())
 
         m = mb.addMenu("&Help")
-        for k in ("palette", "downloads_folder", "logs", None, "about"):
+        for k in ("palette", "downloads_folder", "logs", None, "check_updates", "about"):
             m.addSeparator() if k is None else m.addAction(a[k])
 
     def _build_toolbars(self) -> None:
@@ -763,10 +768,23 @@ class MainWindow(StudioMixin, QMainWindow):
             self.show_downloader(md.text().strip())
 
     # ================================================================ export
+    def export_context(self) -> exporter.Context:
+        d = self.doc
+        info = self.beat_info
+        return exporter.Context(
+            project=self.project.name if self.project.name != "Untitled project" else (d.name if d else ""),
+            bpm=info.bpm if info else None,
+            key=info.key if info else "",
+            markers=[(m.frame, m.name) for m in d.markers] if d else [],
+            beats=list(info.beats) if info else [],
+            downbeats=list(info.downbeats) if info else [],
+        )
+
     def export_dialog(self, scope: str | None = None) -> bool:
         if not self.doc:
             return False
         d = self.doc
+        meta = Metadata.from_json(self.settings.metadata.get(d.name, {}))
         dlg = ExportDialog(
             self.settings,
             d.name + ("_edit" if d.modified else ""),
@@ -774,52 +792,131 @@ class MainWindow(StudioMixin, QMainWindow):
             bool(d.regions),
             scope,
             self,
+            audio=d.audio,
+            meta=meta,
         )
         if dlg.exec() != ExportDialog.DialogCode.Accepted:
             return False
         choice = dlg.choice()
-        items: list[tuple[AudioBuffer, Path]] = []
+        self.settings.metadata[d.name] = choice.meta.to_json()
+        self.settings.save()
+        items: list[exporter.ExportItem] = []
         if choice.scope == "regions":
             for i, r in enumerate(d.regions, 1):
-                name = "".join(c if c.isalnum() or c in " -_" else "_" for c in r.name) or f"region_{i}"
-                items.append((d.audio.slice(r.start, r.end), choice.path / f"{d.name}_{i:02d}_{name}"))
+                name = r.name or f"region_{i}"
+                items.append(
+                    exporter.ExportItem(
+                        d.audio.slice(r.start, r.end), f"{d.name}_{i:02d}_{name}", name, r.start
+                    )
+                )
         elif choice.scope == "selection":
-            items.append((d.audio.slice(d.selection.start, d.selection.end), choice.path))
+            s = d.selection
+            items.append(exporter.ExportItem(d.audio.slice(s.start, s.end), d.name, "", s.start, choice.path))
         else:
-            items.append((d.audio, choice.path))
+            items.append(exporter.ExportItem(d.audio, d.name, "", 0, choice.path))
+        doc, audio = d, d.audio
 
-        def work(progress: Callable[[float, str], None], _c: Any) -> list[Path]:
-            out: list[Path] = []
-            for i, (buf, path) in enumerate(items):
-                progress(i / len(items), f"Exporting {path.name}")
-                if choice.normalize_lufs is not None:
-                    buf = edits.normalize_lufs(buf, choice.normalize_lufs)
-                out.append(io.save(buf, path, choice.options))
-            return out
-
-        job = Job("export", work)
-        job.signals.progress.connect(lambda f, t: self.status(t))
-        doc, audio = self.doc, self.doc.audio
-
-        def done(paths: list[Path]) -> None:
+        def saved(result: exporter.ExportResult) -> None:
             # Only a full export of the current audio counts as saving.
             if choice.scope == "all" and self.doc is doc and doc.audio is audio:
                 doc.modified = False
                 self.update_title()
                 self.inspector.refresh()
                 self._clear_autosave()
-            self._exported(paths)
+
+        self.run_export_job(items, choice.preset, choice.folder, choice.meta, self.export_context(), saved)
+        return True
+
+    def run_export_job(
+        self,
+        items: list[exporter.ExportItem],
+        preset: ExportPreset,
+        folder: Path,
+        meta: Metadata | None = None,
+        ctx: exporter.Context | None = None,
+        then: Callable[[exporter.ExportResult], None] | None = None,
+    ) -> None:
+        add_to_library = self.settings.library_on_export
+
+        def work(progress: Callable[[float, str], None], cancel: Any) -> exporter.ExportResult:
+            return exporter.run_export(items, preset, folder, meta, ctx, progress, cancel)
+
+        job = Job("export", work)
+        job.signals.progress.connect(lambda f, t: self.status(t))
+
+        def done(result: exporter.ExportResult) -> None:
+            if then:
+                then(result)
+            if add_to_library:
+                self.library_add_files([p for p in result.paths if p.suffix != ".mp4"])
+            self.last_export = result
+            self._exported(result.paths)
+            if result.paths:
+                self.status(result.summary().replace("\n", "   "))
 
         job.signals.finished.connect(done)
         job.signals.failed.connect(lambda m, det: self.show_error("Export failed", m, det))
         self.jobs.start(job)
-        return True
 
     def _exported(self, paths: list[Path]) -> None:
-        if len(paths) == 1:
+        if not paths:
+            self.status("Nothing was exported")
+        elif len(paths) == 1:
             self.status(f"Saved {paths[0]}")
         else:
             self.status(f"Saved {len(paths)} files to {paths[0].parent}")
+
+    def batch_export(self, given: dict[str, AudioBuffer] | None = None) -> bool:
+        """One preset for many sounds: regions, stems, pads, a folder of files, or `given` buffers."""
+        sources: dict[str, str] = {}
+        if given:
+            sources["given"] = f"These {len(given)} sounds"
+        if self.doc and self.doc.regions:
+            sources["regions"] = f"All {len(self.doc.regions)} regions"
+        if self.stems_panel.stems:
+            sources["stems"] = f"All {len(self.stems_panel.stems)} stems"
+        filled = [p for p in self.kit.pads if p.audio is not None and not p.empty]
+        if filled:
+            sources["pads"] = f"All {len(filled)} pads"
+        sources["folder"] = "Every audio file in a folder"
+        dlg = BatchExportDialog(self.settings, sources, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        src, preset, out, inp = dlg.choice()
+        items: list[exporter.ExportItem] = []
+        if src == "given" and given:
+            items = [exporter.ExportItem(b, n) for n, b in given.items()]
+        elif src == "regions" and self.doc:
+            d = self.doc
+            items = [
+                exporter.ExportItem(d.audio.slice(r.start, r.end), f"{d.name}_{r.name}", r.name, r.start)
+                for r in d.regions
+            ]
+        elif src == "stems":
+            base = self.stems_panel.source_name
+            items = [exporter.ExportItem(st.audio, f"{base} - {st.name}") for st in self.stems_panel.stems]
+        elif src == "pads":
+            items = [
+                exporter.ExportItem(p.audio, p.name or f"pad_{i + 1}")
+                for i, p in enumerate(filled)
+                if p.audio is not None
+            ]
+        elif src == "folder":
+            if inp is None or not inp.is_dir():
+                self.show_error("Batch export", "Choose a folder with audio files to export.")
+                return False
+            for f in sorted(inp.iterdir()):
+                if f.suffix.lower() in library.AUDIO_EXTS:
+                    try:
+                        items.append(exporter.ExportItem(io.load(f), f.stem))
+                    except Exception as e:  # noqa: BLE001 - skip unreadable files
+                        log.warning("Skipping %s: %s", f, e)
+        if not items:
+            self.status("Nothing to export")
+            return False
+        ctx = self.export_context() if src == "regions" else exporter.Context()
+        self.run_export_job(items, preset, out, None, ctx)
+        return True
 
     # ================================================================ editing
     def edit_doc(self, fn: Callable[[Document], Any]) -> None:
@@ -1208,31 +1305,7 @@ class MainWindow(StudioMixin, QMainWindow):
         self.player.play(buf, 0)
 
     def export_buffers(self, items: dict[str, AudioBuffer]) -> None:
-        start = self.settings.export_folder or str(Path.home())
-        folder = QFileDialog.getExistingDirectory(self, "Export to folder", start)
-        if not folder:
-            return
-        opts = io.ExportOptions(
-            io.ExportFormat(self.settings.last_export_format),
-            bit_depth=self.settings.last_export_bit_depth,
-            bitrate_kbps=max(128, self.settings.last_export_bitrate),
-        )
-        safe = {
-            "".join(c if c.isalnum() or c in " -_" else "_" for c in n).strip() or "stem": b
-            for n, b in items.items()
-        }
-
-        def work(progress: Callable[[float, str], None], _c: Any) -> list[Path]:
-            out = []
-            for i, (name, buf) in enumerate(safe.items()):
-                progress(i / len(safe), f"Exporting {name}")
-                out.append(io.save(buf, Path(folder) / name, opts))
-            return out
-
-        job = Job("export-stems", work)
-        job.signals.finished.connect(self._exported)
-        job.signals.failed.connect(lambda m, det: self.show_error("Export failed", m, det))
-        self.jobs.start(job)
+        self.batch_export(items)
 
     def install_ai(self) -> bool:
         dlg = InstallAIPackDialog(self.jobs, self)
@@ -1426,6 +1499,8 @@ class MainWindow(StudioMixin, QMainWindow):
         for job in list(self.jobs.jobs):
             job.cancel()
         self.jobs.wait(3000)
+        self.library_panel.library = None  # late job results must not touch a closed database
+        self.library.close()
         self._save_layout()
         self.settings.save()
         if not (self.doc and self.doc.modified):

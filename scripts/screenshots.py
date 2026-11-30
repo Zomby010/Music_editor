@@ -6,6 +6,7 @@ Usage: python scripts/screenshots.py OUTPUT_DIR
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -81,6 +82,40 @@ def studio_shots(win, app, buf, out: Path, stem: str) -> None:  # noqa: ANN001
     win.center_tabs.setCurrentIndex(0)
 
 
+def export_library_shots(win, app, buf, out: Path, stem: str) -> None:  # noqa: ANN001
+    """Library dock filled with sounds, and the export dialog on the Clipping editor preset."""
+    from music_editor.ui.dialogs.export_dialog import ExportDialog
+
+    sounds = out / "_library"
+    sounds.mkdir(exist_ok=True)
+    rows = [
+        ("Kick 808", 0.6, None, "", "one-shot"),
+        ("Snare crack", 0.4, None, "", "one-shot"),
+        ("Trap loop 140", 6.9, 140.0, "F minor", "loop"),
+        ("Vocal hook", 3.2, 128.0, "A minor", "vocal"),
+        ("Riser 4 bars", 7.5, None, "", "fx"),
+        ("Viral song (edit)", 154.0, 102.0, "C major", "song"),
+    ]
+    for name, dur, bpm, key, kind in rows:
+        f = sounds / f"{name}.wav"
+        io.save(buf.slice(0, 4800), f.with_suffix(""))
+        sid = win.library.add(f, dur, bpm, key, kind, ["has vocals"] if kind == "vocal" else [])
+        if name.startswith("Kick"):
+            win.library.set_favourite(sid, True)
+            win.library.set_rating(sid, 4)
+    win.library_panel.refresh()
+    win.dock_library.show()
+    win.dock_library.raise_()
+    app.processEvents()
+    win.grab().save(str(out / f"{stem}_library.png"))
+    dlg = ExportDialog(win.settings, "Viral song (edit)", True, True, None, win, audio=buf)
+    dlg.preset.setCurrentIndex(dlg.preset.findData("Clipping editor"))
+    dlg.show()
+    app.processEvents()
+    dlg.grab().save(str(out / f"{stem}_export.png"))
+    dlg.close()
+
+
 def main(out_dir: str) -> None:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -123,10 +158,12 @@ def main(out_dir: str) -> None:
                 win.grab().save(str(out / f"{theme}_{w}x{h}_stems.png"))
             if (w, h) == (1366, 768):
                 studio_shots(win, app, buf, out, f"{theme}_{w}x{h}")
+                export_library_shots(win, app, buf, out, f"{theme}_{w}x{h}")
             d.modified = False
             win.project.tracks.clear()
             win.close()
     (out / "_demo.wav").unlink(missing_ok=True)
+    shutil.rmtree(out / "_library", ignore_errors=True)
     print(f"Saved screenshots to {out}")
 
 
