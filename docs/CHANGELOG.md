@@ -14,3 +14,13 @@
 - Dark and light themes from the QSS theme, UI scale, compact and focus modes, laptop friendly panels,
   command palette.
 - Tests for the audio core and the interface; CI on Windows and Ubuntu.
+
+## 0.2.0 – Step 2: AI splitting
+
+- Split into 2, 4 or 6 stems, drum parts (kick, snare, toms, hi-hat, ride, crash), lead vs backing vocals,
+  and remove reverb or noise, with Fast, Balanced and Best quality.
+- Hardware detection (NVIDIA, DirectML, CPU) and a time estimate before starting.
+- Optional AI Pack install from inside the app; model manager with sizes, download, delete and checksums.
+- Runs in a separate process with progress and cancel; results cached.
+- Stems panel with mute, solo, volume, play mix, open stem or mix in the editor, export all.
+- Remove vocals and Keep only vocals as undoable one click edits.

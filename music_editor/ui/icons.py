@@ -44,6 +44,8 @@ _PATHS: dict[str, str] = {
     "focus": '<path d="M3 8V3h5M21 8V3h-5M3 16v5h5M21 16v5h-5"/><circle cx="12" cy="12" r="2"/>',
     "volume": '<path d="M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6"/>',
     "silence": '<path d="M4 12h4M16 12h4M10 8v8M14 8v8"/>',
+    "split": '<path d="M12 3v6M12 9 5 16M12 9l7 7M12 9v12"/>'
+    '<circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/>',
     "panel": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
 }
 

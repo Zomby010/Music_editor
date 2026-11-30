@@ -65,6 +65,11 @@ def load_fonts() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
+    if len(argv) > 2 and argv[1] == "--separator-worker":
+        from music_editor.services import ai, separator_worker
+
+        ai.ensure_ai_path()
+        return separator_worker.main([argv[0], argv[2]])
     setup_logging()
     install_crash_handler()
     from PySide6.QtCore import Qt

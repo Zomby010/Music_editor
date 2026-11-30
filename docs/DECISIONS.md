@@ -22,3 +22,22 @@ Choices that differ from, or fill gaps in, [BUILD_PROMPT.md](BUILD_PROMPT.md).
 - **Bars and beats ruler** needs BPM detection, so it comes with beat analysis in Step 3.
 - **Fonts.** Inter and JetBrains Mono are loaded from `music_editor/resources/fonts/` if present; until
   they are bundled with the installer in Step 4 the theme falls back to Segoe UI / Noto Sans / Ubuntu.
+
+## Step 2
+
+- **AI engine.** `audio-separator` runs every model (BS-RoFormer, Mel-RoFormer, MDX-Net, MDX23C DrumSep,
+  Demucs, UVR de-reverb and de-noise). It runs in its own process, so a crash or out-of-memory never takes
+  the editor down, and Cancel kills it at once.
+- **AI Pack from source.** When running from source the AI Pack is installed with pip into the user data
+  folder (`.../ai_pack`), not the system Python. Installed builds (Step 4) get a prebuilt AI Pack zip from
+  the GitHub release instead, because a frozen app has no pip.
+- **DirectML.** Detected and shown when ONNX Runtime offers it; it speeds up the ONNX models (MDX-Net). Torch
+  models use CUDA or CPU.
+- **Checksums.** Downloads are checked against the SHA-256 list that ships with audio-separator. A model with
+  no published checksum is accepted as is.
+- **Cache.** Results are cached per audio content + model + mode in the data folder; the model manager has a
+  "Clear split cache" button.
+- **Stems as tracks.** Until the multi-track timeline (Step 3), stems appear in a Stems panel with mute,
+  solo and volume, play together as a mix, and open in the editor one at a time or as a mix.
+- **Testing.** Unit and UI tests use a fake separator. A separate CI job installs the real AI Pack on Linux
+  and splits a short clip with the fast model.

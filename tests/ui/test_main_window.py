@@ -202,3 +202,51 @@ def test_downloader_parse_time():
     assert parse_time("") is None
     with pytest.raises(ValueError):
         parse_time("abc")
+
+
+def test_split_flow_fills_stems_panel(opened, qtbot, monkeypatch):
+    from music_editor.services import ai
+
+    w = opened
+    buf = w.doc.audio
+    fake = ai.SplitResult(
+        {"Vocals": buf.with_samples(buf.samples * 0.3), "Drums": buf.with_samples(buf.samples * 0.7)},
+        "Fake model",
+    )
+    monkeypatch.setattr(ai, "ai_pack_installed", lambda: True)
+    monkeypatch.setattr(ai, "split", lambda req, p=None, c=None: fake)
+    w.run_split(buf, "tone", ai.Mode.TWO)
+    qtbot.waitUntil(lambda: len(w.stems_panel.stems) == 2, timeout=5000)
+    assert "2 stems" in w.stems_panel.header.text()
+    # Open one stem as a new document
+    w.doc.modified = False
+    w.stems_panel.openStem.emit("tone - Vocals", fake.stems["Vocals"])
+    assert w.doc.name == "tone - Vocals"
+
+
+def test_remove_vocals_is_undoable(opened, qtbot, monkeypatch):
+    from music_editor.services import ai
+
+    w = opened
+    buf = w.doc.audio
+    beat = buf.with_samples(buf.samples * 0.5)
+    fake = ai.SplitResult({"Vocals": buf, "Instrumental": beat}, "Fake")
+    monkeypatch.setattr(ai, "ai_pack_installed", lambda: True)
+    monkeypatch.setattr(ai, "split", lambda req, p=None, c=None: fake)
+    w.actions_by_name["remove_vocals"].trigger()
+    qtbot.waitUntil(lambda: w.doc.history.can_undo(), timeout=5000)
+    assert np.allclose(w.doc.audio.samples, beat.samples)
+    w.actions_by_name["undo"].trigger()
+    assert np.allclose(w.doc.audio.samples, buf.samples)
+
+
+def test_split_dialog_estimates(qapp):
+    from music_editor.services.jobs import JobRunner
+    from music_editor.ui.dialogs.ai_dialogs import ModelManagerDialog, SplitDialog
+
+    d = SplitDialog(180, 20)
+    assert "About" in d.info.text()
+    mode, quality, device, sel = d.choice()
+    assert sel and device == "auto"
+    m = ModelManagerDialog(JobRunner())
+    assert m.table.rowCount() >= 8
