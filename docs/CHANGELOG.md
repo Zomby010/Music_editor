@@ -24,3 +24,32 @@
 - Runs in a separate process with progress and cancel; results cached.
 - Stems panel with mute, solo, volume, play mix, open stem or mix in the editor, export all.
 - Remove vocals and Keep only vocals as undoable one click edits.
+
+## 0.3.0 – Step 3: make new sounds from beats
+
+- BPM, beat grid, downbeats and key detection (Ctrl+B), with Half and Double tempo buttons and tap tempo
+  (T). Beat lines on the waveform and snap to beats (S).
+- Slicer panel: cut by hits (with sensitivity), beat grid (1/4, 1/8, 1/16) or equal parts. Drag, add and
+  delete slice lines, hear any slice, send slices to pads or export them. Every slice gets tiny fades.
+- Isolate one-shots: finds every drum hit, groups similar ones, labels them (Kick_01, Snare_01, HiHat_01...)
+  and exports the best as a kit or sends them to pads.
+- Pad sampler: 4 banks of 16 pads played with the mouse, the keyboard (1-4, Q-R, A-F, Z-V) or a MIDI
+  controller. Per pad volume, pan, pitch, fine tune, start and end, reverse, one shot / hold / loop, choke
+  groups, ADSR and a resonant filter. Kits save and load.
+- Step sequencer: patterns A to H with 16 or 32 steps, velocity, swing, a song chain, live recording of pad
+  hits with quantise, and render to a timeline track or the editor.
+- Effects rack with 30 effects (EQ, filters with LFO, compressor, limiter, gate, reverb, delay, chorus,
+  phaser, flanger, distortion, bitcrusher, pitch, speed, widener, auto pan, tape wobble, vinyl noise,
+  stutter, vocal chop, reverse reverb...), preview with A/B compare, undoable apply, user presets and
+  experimental VST3 plugins.
+- One click viral presets: Slowed + reverb, Nightcore, Bass boosted, 8D, Lo-fi, Phonk, Telephone,
+  Underwater, Echo tail, Reverse reverb swell, Vocal chop, Stutter.
+- Pitch and speed: tempo without pitch, pitch without tempo (with formant keeping), or both like vinyl.
+- Noise reduction from a noise sample you select.
+- Record from a microphone or line in with count in, monitoring, input meter and punch in.
+- Generators: tone (sine, square, saw, triangle), white/pink/brown noise, 808 kick, sub bass, riser,
+  impact, whoosh, silence.
+- Multi-track timeline: tracks with colour, volume, pan, mute and solo; move clips with snap, trim edges,
+  split (Ctrl+E), clip gain, undo; bars and beats ruler; mixdown to the editor or a file.
+- Projects saved as `.mep` folders (project.json, assets, renders, stems, kit) with a schema version and
+  migration.

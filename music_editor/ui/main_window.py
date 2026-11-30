@@ -51,6 +51,7 @@ from music_editor.ui.icons import icon
 from music_editor.ui.panels.downloader_panel import DownloaderPanel
 from music_editor.ui.panels.side_panels import HistoryPanel, InspectorPanel, MarkersPanel
 from music_editor.ui.panels.stems_panel import StemsPanel
+from music_editor.ui.studio import StudioMixin
 from music_editor.ui.theme.theme_loader import apply_theme
 from music_editor.ui.widgets.transport import TransportBar
 from music_editor.ui.widgets.waveform import OverviewStrip, WaveformView, format_time
@@ -70,7 +71,7 @@ def resolve_theme(choice: str) -> str:
     return "dark" if hints.colorScheme() != Qt.ColorScheme.Light else "light"
 
 
-class MainWindow(QMainWindow):
+class MainWindow(StudioMixin, QMainWindow):
     def __init__(self, settings: Settings | None = None) -> None:
         super().__init__()
         self.settings = settings or Settings.load()
@@ -254,6 +255,7 @@ class MainWindow(QMainWindow):
         a("keep_vocals", "&Keep only vocals", lambda: self.quick_split(keep_vocals=True))
         a("models", "AI &models...", self.show_models)
         a("install_ai", "&Install AI Pack...", self.install_ai)
+        self._build_studio_actions()
 
     def _with_doc(self, fn: Callable[[Document], Any]) -> None:
         if self.doc:
@@ -271,8 +273,13 @@ class MainWindow(QMainWindow):
         self.overview = OverviewStrip(self.wave)
         self.transport = TransportBar(self.actions_by_name)
         self.transport.speedChanged.connect(self.player.set_speed)
-        lay.addWidget(self.wave, 1)
-        lay.addWidget(self.overview)
+        editor = QWidget()
+        el = QVBoxLayout(editor)
+        el.setContentsMargins(0, 0, 0, 0)
+        el.setSpacing(0)
+        el.addWidget(self.wave, 1)
+        el.addWidget(self.overview)
+        lay.addWidget(self._build_center_tabs(editor), 1)
         lay.addWidget(self.transport)
         self.setCentralWidget(central)
         self.status_label = QLabel("")
@@ -347,6 +354,7 @@ class MainWindow(QMainWindow):
         self.dock_download.visibilityChanged.connect(
             lambda vis: vis and self.downloader.autofill_from_clipboard()
         )
+        self._build_studio_docks()
 
     def _build_menus(self) -> None:
         a = self.actions_by_name
@@ -356,6 +364,9 @@ class MainWindow(QMainWindow):
             m.addAction(a[k])
         self.recent_menu = m.addMenu("Open &recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent)
+        m.addSeparator()
+        for k in ("new_project", "open_project", "save_project", "save_project_as"):
+            m.addAction(a[k])
         m.addSeparator()
         for k in ("save_copy", "export", "export_regions"):
             m.addAction(a[k])
@@ -382,6 +393,10 @@ class MainWindow(QMainWindow):
             "duplicate",
             "insert_silence",
             None,
+            "paste_track",
+            "send_timeline",
+            "split_clip",
+            None,
             "add_marker",
             "add_region",
             "next_marker",
@@ -400,6 +415,12 @@ class MainWindow(QMainWindow):
             None,
             "spectrogram",
             "snap_zero",
+            "snap_beats",
+            None,
+            "show_editor",
+            "show_timeline",
+            "show_pads",
+            "show_sequencer",
             None,
             "compact",
             "focus",
@@ -440,12 +461,27 @@ class MainWindow(QMainWindow):
             "to_mono",
             "to_stereo",
             "remove_silence",
+            None,
+            "pitch_speed",
+            "learn_noise",
+            "reduce_noise",
+            None,
+            "analyze",
+            "bpm_half",
+            "bpm_double",
+            "tap_tempo",
         ):
             m.addSeparator() if k is None else m.addAction(a[k])
 
         m = mb.addMenu("A&I")
         for k in ("split", "split_drums", None, "remove_vocals", "keep_vocals", None, "models", "install_ai"):
             m.addSeparator() if k is None else m.addAction(a[k])
+
+        m = mb.addMenu("&Tools")
+        for k in ("generate", "record", None, "show_timeline", "show_pads", "show_sequencer"):
+            m.addSeparator() if k is None else m.addAction(a[k])
+        m.addAction(self.dock_effects.toggleViewAction())
+        m.addAction(self.dock_slicer.toggleViewAction())
 
         m = mb.addMenu("&Help")
         for k in ("palette", "downloads_folder", "logs", None, "about"):
@@ -514,6 +550,7 @@ class MainWindow(QMainWindow):
         self.wave.set_tokens(self.tokens)
         self.transport.meter.tokens = self.tokens
         self.stems_panel.tokens = self.tokens
+        self.apply_studio_tokens()
         self.overview.update()
         self.actions_by_name["compact"].blockSignals(True)
         self.actions_by_name["compact"].setChecked(self.settings.compact)
@@ -532,7 +569,7 @@ class MainWindow(QMainWindow):
         self.main_toolbar.setIconSize(
             self.main_toolbar.iconSize().scaled(size, size, Qt.AspectRatioMode.IgnoreAspectRatio)
         )
-        self.transport.set_two_rows(narrow)
+        self.transport.set_two_rows(self.width() < WIDE)
 
     def breakpoint_for(self, width: int) -> str:
         if width >= WIDE:
@@ -672,6 +709,7 @@ class MainWindow(QMainWindow):
         self.history_panel.set_document(doc)
         self.markers_panel.set_document(doc)
         self.inspector.set_document(doc)
+        self.studio_document_changed()
         self._last_audio_id = id(doc.audio) if doc else None
         self.update_title()
         self.update_actions()
@@ -902,6 +940,8 @@ class MainWindow(QMainWindow):
             self.edit_doc(lambda d: d.apply("Remove silence", edits.remove_silence(d.audio, db, length)))
 
     def undo(self) -> None:
+        if self.studio_undo():
+            return
         if self.doc:
             self.player.stop()
             label = self.doc.undo()
@@ -909,6 +949,8 @@ class MainWindow(QMainWindow):
                 self.status(f"Undid {label}")
 
     def redo(self) -> None:
+        if self.studio_undo(redo=True):
+            return
         if self.doc:
             self.player.stop()
             label = self.doc.redo()
@@ -949,18 +991,24 @@ class MainWindow(QMainWindow):
             return
         self.doc.cursor = frame
         self.wave.center_on(frame)
-        if self.player.playing:
+        if self.player.playing and self._play_target == "editor":
             self.player.play(self.doc.audio, frame, None, self.player._loop)
         self._doc_changed()
 
     def _cursor_moved(self, frame: int) -> None:
-        if self.player.playing and self.doc:
+        if self.player.playing and self.doc and self._play_target == "editor":
             self.player.play(self.doc.audio, frame, None, False)
 
     # ================================================================ transport
     def toggle_play(self) -> None:
+        if self.studio_toggle_play():
+            return
+        if self.player.playing and self._play_target != "editor":
+            self.stop()
+            return
         if not self.doc:
             return
+        self._play_target = "editor"
         if self.player.playing:
             pos = self.player.position
             self.player.stop()
@@ -982,6 +1030,7 @@ class MainWindow(QMainWindow):
             return
         d = self.doc
         s, e = d.selection_or_all()
+        self._play_target = "editor"
         self.player.play(d.audio, s, e, loop=self.actions_by_name["loop"].isChecked())
 
     def stop(self) -> None:
@@ -1016,7 +1065,11 @@ class MainWindow(QMainWindow):
         self.actions_by_name["play"].setIcon(
             icon("pause" if playing else "play", self.tokens.get("text", "#fff"))
         )
-        if playing:
+        self.studio_tick()
+        if playing and self._play_target != "editor":
+            lv = self.player.levels
+            self.transport.meter.set_levels(lv.peak, lv.rms)
+        elif playing:
             pos = self.player.position
             self.wave.set_playhead(pos)
             self.overview.update()
@@ -1108,6 +1161,7 @@ class MainWindow(QMainWindow):
         a["export_regions"].setEnabled(has and bool(self.doc.regions))  # type: ignore[union-attr]
         for k in ("split", "split_drums", "remove_vocals", "keep_vocals"):
             a[k].setEnabled(has)
+        self.update_studio_actions()
         if has:
             u = (
                 self.doc.history.steps[self.doc.history.index - 1].label
@@ -1150,6 +1204,7 @@ class MainWindow(QMainWindow):
         self.status(f"Opened {name}")
 
     def play_buffer(self, buf: AudioBuffer) -> None:
+        self._play_target = "other"
         self.player.play(buf, 0)
 
     def export_buffers(self, items: dict[str, AudioBuffer]) -> None:
@@ -1367,6 +1422,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.player.close()
+        self.midi_in.close()
         for job in list(self.jobs.jobs):
             job.cancel()
         self.jobs.wait(3000)

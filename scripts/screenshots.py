@@ -36,6 +36,51 @@ def demo_audio(path: Path) -> Path:
     return io.save(AudioBuffer(data, rate), path)
 
 
+def studio_shots(win, app, buf, out: Path, stem: str) -> None:  # noqa: ANN001
+    """Beat grid with slices, effects rack, timeline, pads and sequencer."""
+    from music_editor.core.beats import beat_grid
+    from music_editor.core.presets import VIRAL
+
+    win.actions_by_name["spectrogram"].setChecked(False)
+    grid = beat_grid(buf, 120)
+    win.wave.set_beats(grid, grid[::4])
+    win._sliced(grid[:16:2])
+    win.effects_panel.set_chain([e for e in VIRAL["Lo-fi"]])
+    win.dock_effects.show()
+    win.dock_effects.raise_()
+    app.processEvents()
+    win.grab().save(str(out / f"{stem}_slices_effects.png"))
+    win.dock_slicer.show()
+    win.dock_slicer.raise_()
+    app.processEvents()
+    win.grab().save(str(out / f"{stem}_slicer.png"))
+    win.send_to_timeline()
+    track = win.project.add_track("Vocal chop")
+    asset = next(iter(win.project.assets.values()))
+    win.project.add_clip(track, asset, 4 * 48_000)
+    win.timeline._changed()
+    win.timeline.view.zoom_fit()
+    app.processEvents()
+    win.grab().save(str(out / f"{stem}_timeline.png"))
+    for i, name in enumerate(["Kick", "Snare", "Hat", "Open hat", "Clap", "808", "Vox", "FX"]):
+        win.kit.assign(i, name, buf.slice(i * 24_000, i * 24_000 + 12_000))
+    win.pads.refresh()
+    win.center_tabs.setCurrentIndex(2)
+    app.processEvents()
+    win.grab().save(str(out / f"{stem}_pads.png"))
+    pat = win.sequencer.pattern
+    for step in range(0, 16, 4):
+        pat.toggle(0, step)
+    for step in (4, 12):
+        pat.toggle(1, step)
+    for step in range(0, 16, 2):
+        pat.toggle(2, step, 70)
+    win.center_tabs.setCurrentIndex(3)
+    app.processEvents()
+    win.grab().save(str(out / f"{stem}_sequencer.png"))
+    win.center_tabs.setCurrentIndex(0)
+
+
 def main(out_dir: str) -> None:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -67,14 +112,19 @@ def main(out_dir: str) -> None:
                 win.grab().save(str(out / f"{theme}_{w}x{h}_spectrogram.png"))
             if (w, h) == (1920, 1080):
                 win.actions_by_name["spectrogram"].setChecked(False)
-                parts = {n: buf.with_samples(buf.samples * g) for n, g in
-                         (("Vocals", 0.4), ("Drums", 0.8), ("Bass", 0.5), ("Other", 0.3))}
+                parts = {
+                    n: buf.with_samples(buf.samples * g)
+                    for n, g in (("Vocals", 0.4), ("Drums", 0.8), ("Bass", 0.5), ("Other", 0.3))
+                }
                 win.stems_panel.set_stems("_demo", parts, "Demucs v4 fine tuned")
                 win.dock_stems.show()
                 win.dock_stems.raise_()
                 app.processEvents()
                 win.grab().save(str(out / f"{theme}_{w}x{h}_stems.png"))
+            if (w, h) == (1366, 768):
+                studio_shots(win, app, buf, out, f"{theme}_{w}x{h}")
             d.modified = False
+            win.project.tracks.clear()
             win.close()
     (out / "_demo.wav").unlink(missing_ok=True)
     print(f"Saved screenshots to {out}")

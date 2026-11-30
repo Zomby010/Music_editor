@@ -77,6 +77,8 @@ class WaveformView(QWidget):
     selectionChanged = Signal()
     cursorMoved = Signal(int)
     viewChanged = Signal()
+    slicesChanged = Signal()
+    sliceClicked = Signal(int)  # index of the slice under a click while slicing
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -96,6 +98,12 @@ class WaveformView(QWidget):
         self.spectrogram = False
         self.snap_zero = False
         self.bpm: float | None = None
+        self.beats: list[int] = []  # beat grid (frames)
+        self.downbeats: set[int] = set()
+        self.snap_beats = False
+        self.slices: list[int] = []  # slice start frames while the slicer is open
+        self.slice_edit = False
+        self._drag_slice: int | None = None
         self._spec_img: QImage | None = None
         self._spec_for: int | None = None
         self._drag_anchor: int | None = None
@@ -212,7 +220,27 @@ class WaveformView(QWidget):
         super().resizeEvent(event)  # type: ignore[arg-type]
 
     # ----- input -----
+    def set_beats(self, beats: list[int], downbeats: list[int] | None = None) -> None:
+        self.beats = list(beats)
+        self.downbeats = set(downbeats or [])
+        self.update()
+
+    def set_slices(self, slices: list[int], editable: bool = True) -> None:
+        self.slices = sorted(set(slices))
+        self.slice_edit = editable and bool(slices)
+        self.update()
+
+    def _slice_at(self, x: float) -> int | None:
+        for i, f in enumerate(self.slices):
+            if f > 0 and abs(self.frame_to_x(f) - x) <= 4:
+                return i
+        return None
+
     def _snap(self, frame: int) -> int:
+        if self.snap_beats and len(self.beats) > 1:
+            from music_editor.core.beats import snap
+
+            return snap(frame, self.beats, 4)
         if self.snap_zero and self.doc:
             return edits.nearest_zero_crossing(
                 self.doc.audio, frame, search=int(max(64, self.frames_per_px * 4))
@@ -220,9 +248,29 @@ class WaveformView(QWidget):
         return frame
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if not self.doc or event.button() != Qt.MouseButton.LeftButton:
+        if not self.doc:
             return
-        frame = self._snap(self.x_to_frame(event.position().x()))
+        x = event.position().x()
+        if self.slice_edit:
+            hit = self._slice_at(x)
+            if event.button() == Qt.MouseButton.RightButton and hit is not None:
+                del self.slices[hit]
+                self.slicesChanged.emit()
+                self.update()
+                return
+            if event.button() == Qt.MouseButton.LeftButton and hit is not None:
+                self._drag_slice = hit
+                return
+            if (
+                event.button() == Qt.MouseButton.LeftButton
+                and event.modifiers() & Qt.KeyboardModifier.AltModifier
+            ):
+                f = self.x_to_frame(x)
+                idx = max(0, sum(1 for s in self.slices if s <= f) - 1)
+                self.sliceClicked.emit(idx)
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        frame = self._snap(self.x_to_frame(x))
         sel = self.doc.selection
         if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             anchor = sel.start if not sel.empty and abs(frame - sel.start) > abs(frame - sel.end) else sel.end
@@ -240,6 +288,21 @@ class WaveformView(QWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         self._hover_x = event.position().x()
+        if self._drag_slice is not None and self.doc:
+            f = self._snap(self.x_to_frame(self._hover_x))
+            lo = self.slices[self._drag_slice - 1] + 1 if self._drag_slice > 0 else 1
+            hi = (
+                self.slices[self._drag_slice + 1] - 1
+                if self._drag_slice + 1 < len(self.slices)
+                else self.total_frames - 1
+            )
+            self.slices[self._drag_slice] = int(min(max(f, lo), hi))
+            self.update()
+            return
+        if self.slice_edit and self._slice_at(self._hover_x) is not None:
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
+        else:
+            self.unsetCursor()
         if self.doc and self._drag_anchor is not None and event.buttons() & Qt.MouseButton.LeftButton:
             x = event.position().x()
             if x < 0:
@@ -253,12 +316,20 @@ class WaveformView(QWidget):
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         self._drag_anchor = None
+        if self._drag_slice is not None:
+            self._drag_slice = None
+            self.slicesChanged.emit()
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Double click selects the region under the mouse, or everything."""
         if not self.doc:
             return
         frame = self.x_to_frame(event.position().x())
+        if self.slice_edit:
+            self.slices = sorted({*self.slices, self._snap(frame)})
+            self.slicesChanged.emit()
+            self.update()
+            return
         for r in self.doc.regions:
             if r.start <= frame <= r.end:
                 self.doc.set_selection(r.start, r.end)
@@ -318,6 +389,8 @@ class WaveformView(QWidget):
             self._paint_spectrogram(p, body)
         else:
             self._paint_wave(p, body)
+        self._paint_beats(p, body)
+        self._paint_slices(p, body)
         self._paint_selection(p, body)
         self._paint_markers(p, body)
         self._paint_cursor_and_playhead(p, h)
@@ -438,6 +511,34 @@ class WaveformView(QWidget):
             p.setPen(self._tok("success", "#3ddc97"))
             p.drawText(QPointF(x0 + 4, body.top() + 14), r.name)
             p.setPen(Qt.PenStyle.NoPen)
+
+    def _paint_beats(self, p: QPainter, body: QRectF) -> None:
+        if not self.beats:
+            return
+        lo, hi = self.visible_range()
+        step = (self.beats[-1] - self.beats[0]) / max(1, len(self.beats) - 1)
+        if step / self.frames_per_px < 6:  # too dense to be useful
+            return
+        color = self._tok("beat_grid", "rgba(255,255,255,0.08)")
+        strong = QColor(color)
+        strong.setAlpha(min(255, color.alpha() * 3))
+        for b in self.beats:
+            if lo <= b <= hi:
+                x = self.frame_to_x(b)
+                p.setPen(QPen(strong if b in self.downbeats else color, 1))
+                p.drawLine(QPointF(x, body.top()), QPointF(x, body.bottom()))
+
+    def _paint_slices(self, p: QPainter, body: QRectF) -> None:
+        if not self.slices:
+            return
+        pen = QPen(self._tok("accent", "#7c5cff"), 1.5, Qt.PenStyle.DashLine)
+        for i, f in enumerate(self.slices):
+            x = self.frame_to_x(f)
+            if -2 <= x <= body.width() + 2:
+                p.setPen(pen)
+                p.drawLine(QPointF(x, body.top()), QPointF(x, body.bottom()))
+                p.setPen(self._tok("accent", "#7c5cff"))
+                p.drawText(QPointF(x + 3, body.bottom() - 4), str(i + 1))
 
     def _paint_selection(self, p: QPainter, body: QRectF) -> None:
         assert self.doc is not None
