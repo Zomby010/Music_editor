@@ -99,6 +99,22 @@ class TransportBar(QFrame):
         self.time_label.setProperty("role", "time")
         self.time_label.setToolTip("Playhead / cursor position")
         cl.addWidget(self.time_label)
+        cl.addSpacing(8)
+        self.bpm_label = QLabel("--- BPM")
+        self.bpm_label.setProperty("role", "time")
+        self.bpm_label.setToolTip("Tempo (Ctrl+B to detect, T to tap)")
+        self.key_label = QLabel("")
+        self.key_label.setProperty("role", "muted")
+        self.key_label.setToolTip("Musical key")
+        cl.addWidget(self.bpm_label)
+        for key, text in (("bpm_half", "½"), ("bpm_double", "2×"), ("tap_tempo", "Tap")):
+            if key in actions:
+                b = QToolButton()
+                b.setDefaultAction(actions[key])
+                actions[key].setIconText(text)
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+                cl.addWidget(b)
+        cl.addWidget(self.key_label)
 
         self.info = QWidget()
         il = QHBoxLayout(self.info)
@@ -132,6 +148,11 @@ class TransportBar(QFrame):
         self._outer.addWidget(self.controls)
         self._outer.addWidget(self.info, 1)
         self._two_rows = False
+
+    def set_beat_info(self, info: object | None) -> None:
+        bpm = getattr(info, "bpm", None)
+        self.bpm_label.setText(f"{bpm:g} BPM" if bpm else "--- BPM")
+        self.key_label.setText(str(getattr(info, "key", "") or ""))
 
     def set_two_rows(self, on: bool) -> None:
         """On narrow windows wrap the bar into two rows so nothing is cut off."""

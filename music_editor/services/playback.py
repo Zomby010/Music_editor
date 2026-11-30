@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from music_editor.core.audio_buffer import AudioBuffer
+from music_editor.core.sampler import VoiceMixer
 
 
 @dataclass
@@ -39,6 +40,7 @@ class PlaybackEngine:
         self.device_error: str | None = None
         self._fallback_clock: float | None = None
         self._fallback_start = 0.0
+        self.voices = VoiceMixer()  # pads played live are mixed on top of playback
 
     # ----- public API -----
     @property
@@ -83,6 +85,21 @@ class PlaybackEngine:
         if self._stream is None:
             self._fallback_start = float(self._start)
             self._fallback_clock = time.monotonic()
+
+    def open_for_pads(self, rate: int) -> None:
+        """Keep an output stream open at `rate` so pads sound immediately."""
+        if self._stream is None or self._stream_rate != rate:
+            if not self._playing:
+                self._rate = rate
+            self._ensure_stream()
+
+    def trigger(self, slot: int, buf: AudioBuffer, choke: int = 0, loop: bool = False) -> None:
+        if self._stream is None or self._stream_rate != buf.sample_rate:
+            self.open_for_pads(buf.sample_rate)
+        self.voices.trigger(slot, buf, choke, loop)
+
+    def release(self, slot: int, seconds: float) -> None:
+        self.voices.release(slot, int(seconds * (self._stream_rate or self._rate)))
 
     def set_loop(self, loop: bool) -> None:
         self._loop = loop
@@ -132,6 +149,10 @@ class PlaybackEngine:
     def _callback(self, outdata: np.ndarray, frames: int, _time: object, _status: object) -> None:
         if not self._playing or self._end <= self._start:
             outdata.fill(0)
+            self.voices.mix_into(outdata)
+            if self.voices.active:
+                peak = np.abs(outdata).max(axis=0)
+                self.levels = Levels((float(peak[0]), float(peak[1])), (0.0, 0.0))
             return
         speed = self._speed
         idx = self._pos + np.arange(frames) * speed
@@ -145,6 +166,8 @@ class PlaybackEngine:
         block = self._data[i]
         block[~valid] = 0
         outdata[:] = block
+        self.voices.mix_into(outdata)
+        block = outdata
         self._pos = float(idx[-1] + speed) if frames else self._pos
         if self._loop and self._pos >= self._end:
             self._pos = self._start + (self._pos - self._start) % (self._end - self._start)
