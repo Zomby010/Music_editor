@@ -65,6 +65,15 @@ def main(out_dir: str) -> None:
             app.processEvents()
             if (w, h) == (1366, 768):
                 win.grab().save(str(out / f"{theme}_{w}x{h}_spectrogram.png"))
+            if (w, h) == (1920, 1080):
+                win.actions_by_name["spectrogram"].setChecked(False)
+                parts = {n: buf.with_samples(buf.samples * g) for n, g in
+                         (("Vocals", 0.4), ("Drums", 0.8), ("Bass", 0.5), ("Other", 0.3))}
+                win.stems_panel.set_stems("_demo", parts, "Demucs v4 fine tuned")
+                win.dock_stems.show()
+                win.dock_stems.raise_()
+                app.processEvents()
+                win.grab().save(str(out / f"{theme}_{w}x{h}_stems.png"))
             d.modified = False
             win.close()
     (out / "_demo.wav").unlink(missing_ok=True)

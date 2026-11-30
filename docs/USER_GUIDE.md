@@ -41,3 +41,15 @@ Run the app with `python -m music_editor` (see the README for setup).
 - [ ] Make an edit, then close the app from the task manager. Reopen it: it offers to recover your work.
 
 Tell me anything that sounds wrong, feels slow, or looks cut off, with a screenshot if you can.
+
+## Step 2: AI splitting
+
+- [ ] AI > Install AI Pack. Tick the NVIDIA box only if you have an NVIDIA card. Wait for it to finish.
+- [ ] Open a song and press Ctrl+Shift+S. Pick "4 stems", Balanced. Check the time estimate looks sensible.
+- [ ] When it finishes, the Stems panel lists vocals, drums, bass and other. Mute, solo and change volumes,
+      press "Play mix".
+- [ ] On the drums stem, open the "…" menu and choose "Split into kick, snare, hats".
+- [ ] Split the same song again: it should be instant (from cache).
+- [ ] Edit > AI > Remove vocals on a short song, then undo.
+- [ ] AI > AI models: check sizes, delete one model and download it again.
+- [ ] Try "Best" quality on a 30 second selection and note how long it takes on your computer.

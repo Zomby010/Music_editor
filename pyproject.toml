@@ -1,6 +1,6 @@
 [project]
 name = "music-editor"
-version = "0.1.0"
+version = "0.2.0"
 description = "Personal desktop sound workshop: download, edit, split and create audio."
 readme = "README.md"
 requires-python = ">=3.12"

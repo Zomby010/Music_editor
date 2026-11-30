@@ -8,7 +8,7 @@ from pathlib import Path
 
 APP_NAME = "Music Editor"
 APP_ID = "music-editor"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 DEFAULT_SAMPLE_RATE = 48_000
 
 

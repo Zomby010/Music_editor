@@ -22,6 +22,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QDockWidget,
     QFileDialog,
     QInputDialog,
@@ -38,15 +39,18 @@ from music_editor.core import edits, io
 from music_editor.core.audio_buffer import AudioBuffer
 from music_editor.core.document import Document, SourceInfo
 from music_editor.core.history import History
+from music_editor.services import ai
 from music_editor.services.jobs import Job, JobRunner
 from music_editor.services.playback import PlaybackEngine
 from music_editor.services.settings import Settings
+from music_editor.ui.dialogs.ai_dialogs import InstallAIPackDialog, ModelManagerDialog, SplitDialog
 from music_editor.ui.dialogs.command_palette import CommandPalette
 from music_editor.ui.dialogs.export_dialog import ExportDialog
 from music_editor.ui.dialogs.settings_dialog import SettingsDialog
 from music_editor.ui.icons import icon
 from music_editor.ui.panels.downloader_panel import DownloaderPanel
 from music_editor.ui.panels.side_panels import HistoryPanel, InspectorPanel, MarkersPanel
+from music_editor.ui.panels.stems_panel import StemsPanel
 from music_editor.ui.theme.theme_loader import apply_theme
 from music_editor.ui.widgets.transport import TransportBar
 from music_editor.ui.widgets.waveform import OverviewStrip, WaveformView, format_time
@@ -236,6 +240,20 @@ class MainWindow(QMainWindow):
             lambda: self._open_folder(self.settings.downloads_path()),
         )
         a("about", "&About", self.about)
+        # AI
+        a(
+            "split",
+            "&Split into stems...",
+            self.split_dialog,
+            "Ctrl+Shift+S",
+            "split",
+            "Split into vocals, drums, bass and more with AI",
+        )
+        a("split_drums", "Split &drums into kick, snare, hats...", lambda: self.split_dialog(ai.Mode.DRUMS))
+        a("remove_vocals", "&Remove vocals (keep the beat)", lambda: self.quick_split(keep_vocals=False))
+        a("keep_vocals", "&Keep only vocals", lambda: self.quick_split(keep_vocals=True))
+        a("models", "AI &models...", self.show_models)
+        a("install_ai", "&Install AI Pack...", self.install_ai)
 
     def _with_doc(self, fn: Callable[[Document], Any]) -> None:
         if self.doc:
@@ -310,7 +328,22 @@ class MainWindow(QMainWindow):
         self.dock_download.raise_()
         self.dock_inspector = self._dock("InspectorDock", "Inspector", self.inspector, R, "info")
         self.left_docks = [self.dock_download, self.dock_history, self.dock_markers]
-        self.right_docks = [self.dock_inspector]
+        self.stems_panel = StemsPanel()
+        self.stems_panel.splitRequested.connect(self.split_dialog)
+        self.stems_panel.openStem.connect(self.open_buffer)
+        self.stems_panel.openMix.connect(self.open_buffer)
+        self.stems_panel.playMix.connect(self.play_buffer)
+        self.stems_panel.exportStem.connect(lambda name, buf: self.export_buffers({name: buf}))
+        self.stems_panel.exportAll.connect(
+            lambda stems: self.export_buffers(
+                {f"{self.stems_panel.source_name} - {k}": v for k, v in stems.items()}
+            )
+        )
+        self.stems_panel.splitDrums.connect(lambda name, buf: self.run_split(buf, name, ai.Mode.DRUMS))
+        self.dock_stems = self._dock("StemsDock", "Stems", self.stems_panel, R, "split")
+        self.tabifyDockWidget(self.dock_inspector, self.dock_stems)
+        self.dock_inspector.raise_()
+        self.right_docks = [self.dock_inspector, self.dock_stems]
         self.dock_download.visibilityChanged.connect(
             lambda vis: vis and self.downloader.autofill_from_clipboard()
         )
@@ -411,8 +444,8 @@ class MainWindow(QMainWindow):
             m.addSeparator() if k is None else m.addAction(a[k])
 
         m = mb.addMenu("A&I")
-        soon = m.addAction("Split into vocals, drums, bass... (coming in Step 2)")
-        soon.setEnabled(False)
+        for k in ("split", "split_drums", None, "remove_vocals", "keep_vocals", None, "models", "install_ai"):
+            m.addSeparator() if k is None else m.addAction(a[k])
 
         m = mb.addMenu("&Help")
         for k in ("palette", "downloads_folder", "logs", None, "about"):
@@ -480,6 +513,7 @@ class MainWindow(QMainWindow):
                 act.setIcon(icon(name, color))
         self.wave.set_tokens(self.tokens)
         self.transport.meter.tokens = self.tokens
+        self.stems_panel.tokens = self.tokens
         self.overview.update()
         self.actions_by_name["compact"].blockSignals(True)
         self.actions_by_name["compact"].setChecked(self.settings.compact)
@@ -1072,6 +1106,8 @@ class MainWindow(QMainWindow):
         a["undo"].setEnabled(has and self.doc.history.can_undo())  # type: ignore[union-attr]
         a["redo"].setEnabled(has and self.doc.history.can_redo())  # type: ignore[union-attr]
         a["export_regions"].setEnabled(has and bool(self.doc.regions))  # type: ignore[union-attr]
+        for k in ("split", "split_drums", "remove_vocals", "keep_vocals"):
+            a[k].setEnabled(has)
         if has:
             u = (
                 self.doc.history.steps[self.doc.history.index - 1].label
@@ -1098,6 +1134,136 @@ class MainWindow(QMainWindow):
         log.warning("%s: %s", title, message)
 
     # ================================================================ panels and dialogs
+    # ================================================================ AI splitting
+    def open_buffer(self, name: str, buf: AudioBuffer) -> None:
+        """Open audio that isn't a file yet (a stem or a mix) as a new, unsaved document."""
+        if not self.confirm_discard():
+            return
+        self.player.stop()
+        doc = Document(
+            buf,
+            source=SourceInfo(title=name),
+            modified=True,
+            history=History(self.settings.undo_memory_mb * 1_000_000),
+        )
+        self.set_document(doc)
+        self.status(f"Opened {name}")
+
+    def play_buffer(self, buf: AudioBuffer) -> None:
+        self.player.play(buf, 0)
+
+    def export_buffers(self, items: dict[str, AudioBuffer]) -> None:
+        start = self.settings.export_folder or str(Path.home())
+        folder = QFileDialog.getExistingDirectory(self, "Export to folder", start)
+        if not folder:
+            return
+        opts = io.ExportOptions(
+            io.ExportFormat(self.settings.last_export_format),
+            bit_depth=self.settings.last_export_bit_depth,
+            bitrate_kbps=max(128, self.settings.last_export_bitrate),
+        )
+        safe = {
+            "".join(c if c.isalnum() or c in " -_" else "_" for c in n).strip() or "stem": b
+            for n, b in items.items()
+        }
+
+        def work(progress: Callable[[float, str], None], _c: Any) -> list[Path]:
+            out = []
+            for i, (name, buf) in enumerate(safe.items()):
+                progress(i / len(safe), f"Exporting {name}")
+                out.append(io.save(buf, Path(folder) / name, opts))
+            return out
+
+        job = Job("export-stems", work)
+        job.signals.finished.connect(self._exported)
+        job.signals.failed.connect(lambda m, det: self.show_error("Export failed", m, det))
+        self.jobs.start(job)
+
+    def install_ai(self) -> bool:
+        dlg = InstallAIPackDialog(self.jobs, self)
+        ok = dlg.exec() == QDialog.DialogCode.Accepted
+        if ok:
+            self.status("AI Pack installed. You can split songs now.")
+        return ok
+
+    def _need_ai(self) -> bool:
+        if ai.ai_pack_installed():
+            return True
+        res = QMessageBox.question(
+            self,
+            "AI Pack needed",
+            "Splitting needs the AI Pack (a one time download of about 1 GB). Install it now?",
+        )
+        return res == QMessageBox.StandardButton.Yes and self.install_ai()
+
+    def show_models(self) -> None:
+        ModelManagerDialog(self.jobs, self).exec()
+
+    def split_dialog(self, mode: ai.Mode | None = None) -> None:
+        if not self.doc or not self._need_ai():
+            return
+        d = self.doc
+        rate = d.audio.sample_rate
+        sel = None if d.selection.empty else (d.selection.end - d.selection.start) / rate
+        dlg = SplitDialog(d.audio.duration, sel, mode if isinstance(mode, ai.Mode) else None, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        mode_c, quality, device, sel_only = dlg.choice()
+        buf = d.audio.slice(d.selection.start, d.selection.end) if sel_only and sel else d.audio
+        self.run_split(buf, d.name, mode_c, quality, device)
+
+    def quick_split(self, keep_vocals: bool) -> None:
+        """Remove vocals / keep only vocals: a 2 stem split that replaces the audio (undoable)."""
+        if not self.doc or not self._need_ai():
+            return
+        doc = self.doc
+
+        def apply(result: ai.SplitResult) -> None:
+            want = "vocal" if keep_vocals else "instrument"
+            match = next((b for n, b in result.stems.items() if want in n.lower()), None)
+            if match is None:
+                self.show_error("Split", "The model didn't return the expected stem.")
+                return
+            if self.doc is doc:
+                doc.apply("Keep only vocals" if keep_vocals else "Remove vocals", match)
+
+        self.run_split(doc.audio, doc.name, ai.Mode.TWO, ai.Quality.BALANCED, "auto", on_done=apply)
+
+    def run_split(
+        self,
+        buf: AudioBuffer,
+        name: str,
+        mode: ai.Mode,
+        quality: ai.Quality = ai.Quality.BALANCED,
+        device: str = "auto",
+        on_done: Callable[[ai.SplitResult], None] | None = None,
+    ) -> None:
+        if not self._need_ai():
+            return
+        req = ai.SplitRequest(buf, mode, quality, device, name)
+        job = Job("split", lambda p, c: ai.split(req, p, c))
+        self.dock_stems.show()
+        self.dock_stems.raise_()
+        self.stems_panel.header.setText(f"Splitting {name}...")
+        self._split_job = job
+
+        def done(result: ai.SplitResult) -> None:
+            if on_done:
+                on_done(result)
+            self.stems_panel.set_stems(name, result.stems, result.model, result.from_cache)
+            self.status(f"Split {name} into {len(result.stems)} stems")
+
+        def failed(msg: str, details: str) -> None:
+            self.stems_panel.header.setText(msg)
+            if "cancelled" not in msg:
+                self.show_error("Split failed", msg, details)
+
+        job.signals.progress.connect(lambda f, t: self.status(f"{t} {f:.0%}"))
+        job.signals.progress.connect(lambda f, t: self.stems_panel.header.setText(f"{t}… {f:.0%}"))
+        job.signals.finished.connect(done)
+        job.signals.failed.connect(failed)
+        self.jobs.start(job)
+
     def show_downloader(self, url: str | None = None) -> None:
         if self._focus_mode:
             self.actions_by_name["focus"].setChecked(False)
