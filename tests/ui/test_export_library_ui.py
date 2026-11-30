@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -146,7 +147,7 @@ def test_library_scan_search_and_preview(window, qtbot, tmp_path, monkeypatch):
     assert panel.table.item(0, 1).text() == "zap"
     panel.table.selectRow(0)
     urls = panel.table.mimeData([]).urls()
-    assert [u.toLocalFile() for u in urls] == [str((folder / "zap.wav").resolve())]
+    assert [Path(u.toLocalFile()) for u in urls] == [(folder / "zap.wav").resolve()]
     played = []
     monkeypatch.setattr(window.player, "play", lambda buf, start=0: played.append(buf))
     panel._clicked(0, 1)
