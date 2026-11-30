@@ -16,8 +16,8 @@ from pathlib import Path
 
 BASE = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
 URLS = {
-    "win32": BASE + "ffmpeg-n7.1-latest-win64-gpl-7.1.zip",
-    "linux": BASE + "ffmpeg-n7.1-latest-linux64-gpl-7.1.tar.xz",
+    "win32": BASE + "ffmpeg-master-latest-win64-gpl.zip",
+    "linux": BASE + "ffmpeg-master-latest-linux64-gpl.tar.xz",
 }
 
 
