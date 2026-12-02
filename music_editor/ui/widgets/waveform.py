@@ -15,6 +15,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
+    QPixmap,
     QWheelEvent,
 )
 from PySide6.QtWidgets import QSizePolicy, QWidget
@@ -43,6 +44,15 @@ def format_time(seconds: float, precise: bool = True) -> str:
     h, m = divmod(int(m), 60)
     text = f"{h}:{m:02d}:{s:06.3f}" if h else f"{m:02d}:{s:06.3f}"
     return text if precise else text.split(".")[0]
+
+
+def blank_layer(widget: QWidget) -> QPixmap:
+    """A transparent pixmap the size of `widget`, sharp on high DPI screens."""
+    ratio = widget.devicePixelRatioF()
+    layer = QPixmap(widget.size() * ratio)
+    layer.setDevicePixelRatio(ratio)
+    layer.fill(Qt.GlobalColor.transparent)
+    return layer
 
 
 def nice_step(seconds_per_px: float, min_px: int = 80) -> float:
@@ -92,6 +102,9 @@ class WaveformView(QWidget):
         self.doc: Document | None = None
         self.tokens: dict[str, str] = {}
         self.cache: PeakCache | None = None
+        # The drawn waveform is kept, because redrawing it on every playhead tick starves audio playback.
+        self._wave_layer: QPixmap | None = None
+        self._wave_key: tuple[object, ...] = ()
         self.view_start = 0.0  # first visible frame
         self.frames_per_px = 512.0
         self.playhead: int | None = None
@@ -388,7 +401,7 @@ class WaveformView(QWidget):
         if self.spectrogram:
             self._paint_spectrogram(p, body)
         else:
-            self._paint_wave(p, body)
+            p.drawPixmap(0, 0, self._wave_pixmap(body))
         self._paint_beats(p, body)
         self._paint_slices(p, body)
         self._paint_selection(p, body)
@@ -422,6 +435,28 @@ class WaveformView(QWidget):
             p.setPen(grid)
             p.drawLine(QPointF(x, RULER_H), QPointF(x, self.height()))
             t += step
+
+    def _wave_pixmap(self, body: QRectF) -> QPixmap:
+        assert self.doc is not None
+        sel = self.doc.selection
+        key = (
+            self.cache,
+            self.view_start,
+            self.frames_per_px,
+            self.width(),
+            self.height(),
+            self.devicePixelRatioF(),
+            sel.start,
+            sel.end,
+            tuple(self.tokens.items()),
+        )
+        if self._wave_layer is None or key != self._wave_key:
+            self._wave_layer = blank_layer(self)
+            painter = QPainter(self._wave_layer)
+            self._paint_wave(painter, body)
+            painter.end()
+            self._wave_key = key
+        return self._wave_layer
 
     def _paint_wave(self, p: QPainter, body: QRectF) -> None:
         assert self.cache is not None and self.doc is not None
@@ -619,6 +654,8 @@ class OverviewStrip(QWidget):
         super().__init__(parent)
         self.setObjectName("OverviewStrip")
         self.view = view
+        self._wave_layer: QPixmap | None = None
+        self._wave_key: tuple[object, ...] = ()
         self.setFixedHeight(36)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         view.viewChanged.connect(self.update)
@@ -643,13 +680,21 @@ class OverviewStrip(QWidget):
         if not v.cache or not v.total_frames:
             return
         w, h = self.width(), self.height()
-        mins, maxs = v.cache.columns(0, v.total_frames, w)
-        lo, hi = np.nanmin(mins, axis=1), np.nanmax(maxs, axis=1)
-        p.setPen(qcolor(v.tokens.get("text_muted", "#9aa3b2")))
-        mid = h / 2
-        for x in range(w):
-            if not np.isnan(lo[x]):
-                p.drawLine(QPointF(x, mid - hi[x] * mid * 0.9), QPointF(x, mid - lo[x] * mid * 0.9))
+        color = v.tokens.get("text_muted", "#9aa3b2")
+        key = (v.cache, w, h, self.devicePixelRatioF(), color)
+        if self._wave_layer is None or key != self._wave_key:
+            self._wave_layer = blank_layer(self)
+            painter = QPainter(self._wave_layer)
+            mins, maxs = v.cache.columns(0, v.total_frames, w)
+            lo, hi = np.nanmin(mins, axis=1), np.nanmax(maxs, axis=1)
+            painter.setPen(qcolor(color))
+            mid = h / 2
+            for x in range(w):
+                if not np.isnan(lo[x]):
+                    painter.drawLine(QPointF(x, mid - hi[x] * mid * 0.9), QPointF(x, mid - lo[x] * mid * 0.9))
+            painter.end()
+            self._wave_key = key
+        p.drawPixmap(0, 0, self._wave_layer)
         s, e = v.visible_range()
         x0, x1 = s / v.total_frames * w, min(e, v.total_frames) / v.total_frames * w
         accent = qcolor(v.tokens.get("accent", "#7c5cff"))

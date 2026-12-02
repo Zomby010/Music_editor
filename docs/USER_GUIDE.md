@@ -95,3 +95,11 @@ Tell me anything that sounds wrong, feels slow, or looks cut off, with a screens
 - [ ] Install from the release page: Windows setup or portable zip, or the Linux AppImage
       (`chmod +x MusicEditor-*.AppImage`). Split a song: the app downloads the AI Pack zip once.
 - [ ] Double click `Open project.mep` inside a saved project folder (Windows installer).
+
+## Finding and saving audio
+
+- In the Downloads panel, type a song name, pick YouTube or SoundCloud, press **Search / Get info**, click
+  a result, then **Download audio**. Pasting a link also works.
+- **Get audio from video files...** saves the sound of videos on your computer, without re-encoding where
+  the format allows.
+- Downloads go to your Music folder and exports to `Music/Audio edits`. Change either in Settings.

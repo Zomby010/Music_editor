@@ -250,3 +250,31 @@ def test_split_dialog_estimates(qapp):
     assert sel and device == "auto"
     m = ModelManagerDialog(JobRunner())
     assert m.table.rowCount() >= 8
+
+
+def test_clear_queue_and_history(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from music_editor.services import downloader
+    from music_editor.ui.panels.downloader_panel import QueueItem
+
+    panel = window.downloader
+    song = tmp_path / "song.wav"
+    song.write_bytes(b"x")
+    downloader.add_to_history(downloader.DownloadResult(song, downloader.LinkInfo(url="u", title="Song")))
+    panel.refresh_history()
+
+    running, done = QueueItem("running"), QueueItem("done")
+    done.set_state("done")
+    panel.queue.addWidget(running)
+    panel.queue.addWidget(done)
+    panel.clear_queue()
+    assert [panel.queue.itemAt(i).widget() for i in range(panel.queue.count())] == [running]
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a: QMessageBox.StandardButton.No)
+    panel.clear_history()
+    assert panel.history.count() == 1
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a: QMessageBox.StandardButton.Yes)
+    panel.clear_history()
+    assert panel.history.count() == 0 and downloader.load_history() == []
+    assert song.exists()

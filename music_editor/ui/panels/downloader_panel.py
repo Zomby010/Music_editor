@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,8 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -26,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from music_editor.core import io
 from music_editor.core.document import SourceInfo
 from music_editor.services import downloader
 from music_editor.services.jobs import Job, JobRunner
@@ -54,6 +58,7 @@ def parse_time(text: str) -> float | None:
 class QueueItem(QFrame):
     def __init__(self, title: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.finished = False  # done, failed or cancelled, so "Clear" may remove it
         self.setProperty("role", "card")
         lay = QGridLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
@@ -79,6 +84,7 @@ class QueueItem(QFrame):
         lay.addWidget(self.open_btn, 2, 2)
 
     def set_state(self, state: str) -> None:
+        self.finished = True
         self.bar.setProperty("state", state)
         self.bar.style().unpolish(self.bar)
         self.bar.style().polish(self.bar)
@@ -113,8 +119,12 @@ class DownloaderPanel(QWidget):
 
         row = QHBoxLayout()
         self.url = QLineEdit()
-        self.url.setPlaceholderText("Paste a link: YouTube, TikTok, Instagram, SoundCloud...")
+        self.url.setPlaceholderText("Search by name, or paste a link")
         self.url.setClearButtonEnabled(True)
+        self.url.setToolTip(
+            "Links work from YouTube, SoundCloud, Bandcamp, Audiomack, Mixcloud, Internet Archive,\n"
+            "TikTok, Instagram and more. Spotify and Apple Music are copy protected."
+        )
         self.url.returnPressed.connect(self.fetch_info)
         paste = QPushButton("Paste")
         paste.setToolTip("Paste a link from the clipboard")
@@ -123,9 +133,24 @@ class DownloaderPanel(QWidget):
         row.addWidget(paste)
         lay.addLayout(row)
 
-        self.info_btn = QPushButton("Get info")
+        find_row = QHBoxLayout()
+        self.source = QComboBox()
+        self.source.addItems(list(downloader.SEARCH_SOURCES))
+        self.source.setToolTip("Where to search when you type a name")
+        self.info_btn = QPushButton("Search / Get info")
         self.info_btn.clicked.connect(self.fetch_info)
-        lay.addWidget(self.info_btn)
+        find_row.addWidget(self.source)
+        find_row.addWidget(self.info_btn, 1)
+        lay.addLayout(find_row)
+
+        self.results = QListWidget()
+        self.results.setMinimumHeight(160)
+        self.results.setWordWrap(True)
+        self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.results.setToolTip("Click a result, then Download audio")
+        self.results.itemClicked.connect(self._pick_result)
+        self.results.hide()
+        lay.addWidget(self.results)
 
         self.card = QFrame()
         self.card.setProperty("role", "card")
@@ -179,9 +204,17 @@ class DownloaderPanel(QWidget):
         self.error.hide()
         lay.addWidget(self.error)
 
-        q_lbl = QLabel("Queue")
-        q_lbl.setProperty("role", "heading")
-        lay.addWidget(q_lbl)
+        self.video_btn = QPushButton("Get audio from video files...")
+        self.video_btn.setToolTip(
+            "Save the sound of videos on this computer to your downloads (Music) folder.\n"
+            "For a video online, paste its link above."
+        )
+        self.video_btn.clicked.connect(self.choose_videos)
+        lay.addWidget(self.video_btn)
+
+        self.clear_queue_btn = self._heading(
+            lay, "Queue", "Remove finished and failed items. Running ones stay.", self.clear_queue
+        )
         self.queue = QVBoxLayout()
         self.queue.setSpacing(6)
         lay.addLayout(self.queue)
@@ -189,9 +222,9 @@ class DownloaderPanel(QWidget):
         self.queue_empty.setProperty("role", "muted")
         lay.addWidget(self.queue_empty)
 
-        h_lbl = QLabel("History")
-        h_lbl.setProperty("role", "heading")
-        lay.addWidget(h_lbl)
+        self.clear_history_btn = self._heading(
+            lay, "History", "Empty this list. Downloaded files are kept.", self.clear_history
+        )
         self.history = QListWidget()
         self.history.setMinimumHeight(120)
         self.history.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -217,6 +250,20 @@ class DownloaderPanel(QWidget):
         self.refresh_history()
 
     # ----- helpers -----
+    def _heading(self, lay: QVBoxLayout, text: str, tip: str, clear: Callable[[], None]) -> QPushButton:
+        """A section title with its Clear button on the right."""
+        row = QHBoxLayout()
+        label = QLabel(text)
+        label.setProperty("role", "heading")
+        button = QPushButton("Clear")
+        button.setProperty("variant", "ghost")
+        button.setToolTip(tip)
+        button.clicked.connect(lambda: clear())
+        row.addWidget(label, 1)
+        row.addWidget(button)
+        lay.addLayout(row)
+        return button
+
     def _remember_open_after(self, on: bool) -> None:
         self.settings.open_after_download = on
         self.settings.save()
@@ -262,7 +309,10 @@ class DownloaderPanel(QWidget):
     def fetch_info(self) -> None:
         url = self.url.text().strip()
         if not url:
-            self._show_error("Paste a link first.")
+            self._show_error("Type a name or paste a link first.")
+            return
+        if not downloader.find_url(url):
+            self.search(url)
             return
         self._show_error("")
         self.info_btn.setEnabled(False)
@@ -286,11 +336,52 @@ class DownloaderPanel(QWidget):
         self._info_job = job
         self.jobs.start(job)
 
+    # ----- search -----
+    def search(self, query: str) -> None:
+        self._show_error("")
+        self.card.hide()
+        self.results.hide()
+        self.info_btn.setEnabled(False)
+        self.info_btn.setText("Searching...")
+        source = self.source.currentText()
+        job = Job("search", lambda _p, _c: downloader.search(query, source))
+        job.signals.finished.connect(self._search_ready)
+        job.signals.failed.connect(self._info_failed)
+        self._info_job = job
+        self.jobs.start(job)
+
+    def _search_ready(self, found: list[downloader.LinkInfo]) -> None:
+        self._reset_info_btn()
+        self.results.clear()
+        for info in found:
+            length = format_time(info.duration, False) if info.duration else ""
+            meta = " · ".join(x for x in (info.uploader, length) if x)
+            item = QListWidgetItem(f"{info.title or info.url}\n{meta}")
+            item.setToolTip(info.url)
+            item.setData(Qt.ItemDataRole.UserRole, info)
+            self.results.addItem(item)
+        self.results.setVisible(bool(found))
+        if not found:
+            self._show_error("Nothing found. Try other words or the other site.")
+
+    def _pick_result(self, item: QListWidgetItem) -> None:
+        info: downloader.LinkInfo = item.data(Qt.ItemDataRole.UserRole)
+        self._info = info
+        self.url.setText(info.url)
+        self.title_lbl.setText(info.title or info.url)
+        self.meta_lbl.setText(info.uploader)
+        self.thumb.hide()
+        self.card.show()
+        self._show_error("")
+
+    def _reset_info_btn(self) -> None:
+        self.info_btn.setEnabled(True)
+        self.info_btn.setText("Search / Get info")
+
     def _info_ready(self, result: tuple[downloader.LinkInfo, bytes]) -> None:
         info, thumb = result
         self._info = info
-        self.info_btn.setEnabled(True)
-        self.info_btn.setText("Get info")
+        self._reset_info_btn()
         self.title_lbl.setText(info.title or info.url)
         meta = " · ".join(
             x
@@ -311,15 +402,17 @@ class DownloaderPanel(QWidget):
         self.card.show()
 
     def _info_failed(self, message: str, _details: str) -> None:
-        self.info_btn.setEnabled(True)
-        self.info_btn.setText("Get info")
+        self._reset_info_btn()
         self._show_error(message)
 
     # ----- download -----
     def start_download(self) -> None:
         url = self.url.text().strip()
         if not url:
-            self._show_error("Paste a link first.")
+            self._show_error("Type a name or paste a link first.")
+            return
+        if not downloader.find_url(url):
+            self.search(url)
             return
         start = end = None
         if self.part.isChecked():
@@ -340,6 +433,7 @@ class DownloaderPanel(QWidget):
         self._enqueue(req, title)
         self.url.clear()
         self.card.hide()
+        self.results.hide()
 
     def _enqueue(self, req: downloader.DownloadRequest, title: str) -> None:
         item = QueueItem(title)
@@ -387,6 +481,57 @@ class DownloaderPanel(QWidget):
         item.retry_btn.clicked.connect(retry)
         self.jobs.start(job)
 
+    # ----- audio from local videos -----
+    def choose_videos(self) -> None:
+        patterns = " ".join(f"*{e}" for e in sorted(io.VIDEO_EXTENSIONS))
+        names, _ = QFileDialog.getOpenFileNames(
+            self,
+            "Choose videos",
+            self.settings.last_open_folder or str(Path.home()),
+            f"Videos ({patterns});;All files (*)",
+        )
+        if names:
+            self.settings.last_open_folder = str(Path(names[0]).parent)
+            self.settings.save()
+        for name in names:
+            self.extract_video(Path(name))
+
+    def extract_video(self, video: Path) -> None:
+        item = QueueItem(video.name)
+        item.status.setText("Getting audio...")
+        item.cancel_btn.hide()
+        self.queue.insertWidget(0, item)
+        self.queue_empty.hide()
+        out_dir = self.settings.downloads_path()
+
+        def work(_progress: Any, _cancel: Any) -> downloader.DownloadResult:
+            path = io.extract_audio(video, out_dir)
+            info = downloader.LinkInfo(url=video.resolve().as_uri(), title=video.stem)
+            result = downloader.DownloadResult(path, info)
+            downloader.add_to_history(result)
+            return result
+
+        job = Job("extract", work)
+
+        def on_done(result: downloader.DownloadResult) -> None:
+            item.set_state("done")
+            item.bar.setValue(1000)
+            item.status.setText(f"Saved {result.path.name}")
+            self.downloaded.emit(result.path)
+            item.status.setWordWrap(True)
+            item.open_btn.show()
+            item.open_btn.clicked.connect(lambda: self._open_result(result))
+            self.refresh_history()
+
+        def on_fail(message: str, _details: str) -> None:
+            item.set_state("error")
+            item.status.setText(message)
+            item.status.setWordWrap(True)
+
+        job.signals.finished.connect(on_done)
+        job.signals.failed.connect(on_fail)
+        self.jobs.start(job)
+
     def _open_result(self, result: downloader.DownloadResult) -> None:
         src = SourceInfo(result.info.url, result.info.title, result.info.uploader, result.downloaded_at)
         self.openRequested.emit(result.path, src)
@@ -416,6 +561,27 @@ class DownloaderPanel(QWidget):
             entry.get("downloaded_at", ""),
         )
         self.openRequested.emit(path, src)
+
+    # ----- clearing -----
+    def clear_queue(self) -> None:
+        for i in reversed(range(self.queue.count())):
+            item = self.queue.itemAt(i).widget()
+            if isinstance(item, QueueItem) and item.finished:
+                self.queue.removeWidget(item)
+                item.hide()
+                item.deleteLater()
+        self.queue_empty.setVisible(self.queue.count() == 0)
+
+    def clear_history(self) -> None:
+        if not self.history.count():
+            return
+        answer = QMessageBox.question(
+            self, "Clear history", "Clear the download history? Your downloaded files are kept."
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        downloader.clear_history()
+        self.refresh_history()
 
     # ----- updating -----
     def update_downloader(self) -> None:

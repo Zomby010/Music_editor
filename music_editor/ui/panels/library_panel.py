@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -142,7 +143,14 @@ class LibraryPanel(QWidget):
         self.count = QLabel("")
         self.count.setProperty("role", "muted")
         self.count.setWordWrap(True)
-        lay.addWidget(self.count)
+        self.clear_btn = QPushButton("Clear")
+        self.clear_btn.setProperty("variant", "ghost")
+        self.clear_btn.setToolTip("Empty the library and forget its folders. Your audio files are kept.")
+        self.clear_btn.clicked.connect(self.clear_library)
+        footer = QHBoxLayout()
+        footer.addWidget(self.count, 1)
+        footer.addWidget(self.clear_btn)
+        lay.addLayout(footer)
         self.refresh()
 
     def set_library(self, library: Library) -> None:
@@ -184,6 +192,21 @@ class LibraryPanel(QWidget):
             )
         else:
             self.count.setText(f"{len(self.sounds)} of {total} sounds")
+
+    def clear_library(self) -> None:
+        if self.library is None or not (self.library.count() or self.library.folders()):
+            return
+        answer = QMessageBox.question(
+            self,
+            "Clear library",
+            "Remove every sound and folder from the library? Ratings, favourites and tags are lost. "
+            "Your audio files are kept.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.stopPreview.emit()
+        self.library.clear()
+        self.refresh()
 
     def selected(self) -> Sound | None:
         row = self.table.currentRow()

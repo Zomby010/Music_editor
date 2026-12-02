@@ -11,9 +11,13 @@ from music_editor import config
 
 log = logging.getLogger(__name__)
 
+# Bump when a saved settings file needs changing on load (see _migrate).
+SETTINGS_VERSION = 1
+
 
 @dataclass
 class Settings:
+    version: int = SETTINGS_VERSION
     # Appearance
     theme: str = "dark"  # dark, light or system
     accent: str = ""  # empty = theme default
@@ -60,7 +64,18 @@ class Settings:
             log.warning("Settings file unreadable, using defaults")
             return cls()
         known = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in raw.items() if k in known})
+        settings = cls(**{k: v for k, v in raw.items() if k in known})
+        if "version" not in raw:
+            settings._migrate()
+        return settings
+
+    def _migrate(self) -> None:
+        """Drop folders that older versions saved without being asked, so the Music defaults apply."""
+        # Every export used to overwrite this, so a saved value says nothing about what was chosen.
+        self.export_folder = ""
+        # The Settings window used to save the old default on OK. A folder picked by hand stays.
+        if self.downloads_folder and Path(self.downloads_folder) == config.data_dir() / "downloads":
+            self.downloads_folder = ""
 
     def save(self) -> None:
         p = self.path()
@@ -76,3 +91,6 @@ class Settings:
 
     def downloads_path(self) -> Path:
         return Path(self.downloads_folder) if self.downloads_folder else config.downloads_dir()
+
+    def export_path(self) -> Path:
+        return Path(self.export_folder) if self.export_folder else config.edits_dir()

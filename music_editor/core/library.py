@@ -132,6 +132,12 @@ class Library:
         self.db.execute("DELETE FROM sounds WHERE path LIKE ?", (str(folder) + "%",))
         self.db.commit()
 
+    def clear(self) -> None:
+        """Forget every sound and folder. The files themselves are not touched."""
+        self.db.execute("DELETE FROM sounds")
+        self.db.execute("DELETE FROM folders")
+        self.db.commit()
+
     # ----- sounds -----
     def add(
         self,

@@ -36,8 +36,28 @@ def data_dir() -> Path:
     return _base("XDG_DATA_HOME", Path.home() / ".local" / "share") / APP_ID
 
 
+def music_dir() -> Path:
+    """The user's Music folder."""
+    if override := os.environ.get("MUSIC_EDITOR_HOME"):
+        return Path(override) / "Music"
+    if sys.platform != "win32":
+        dirs = _base("XDG_CONFIG_HOME", Path.home() / ".config") / "user-dirs.dirs"
+        try:
+            for line in dirs.read_text(encoding="utf-8").splitlines():
+                key, _, value = line.partition("=")
+                if key.strip() == "XDG_MUSIC_DIR":
+                    return Path(value.strip().strip('"').replace("$HOME", str(Path.home())))
+        except OSError:
+            pass
+    return Path.home() / "Music"
+
+
 def downloads_dir() -> Path:
-    return data_dir() / "downloads"
+    return music_dir()
+
+
+def edits_dir() -> Path:
+    return music_dir() / "Audio edits"
 
 
 def logs_dir() -> Path:

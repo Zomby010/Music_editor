@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import json
+import subprocess
 import time
 from pathlib import Path
 
 import pytest
 
-from music_editor.services import downloader
+from music_editor import config
+from music_editor.core import io, render
+from music_editor.services import downloader, exporter
 from music_editor.services.playback import PlaybackEngine
 from music_editor.services.settings import Settings
 
@@ -25,6 +29,29 @@ def test_settings_ignores_unknown_keys():
     Settings.path().parent.mkdir(parents=True, exist_ok=True)
     Settings.path().write_text('{"theme": "light", "bogus": 1}')
     assert Settings.load().theme == "light"
+
+
+def test_settings_upgrade_resets_old_folders(tmp_path):
+    old_default = config.data_dir() / "downloads"
+    Settings.path().parent.mkdir(parents=True, exist_ok=True)
+    Settings.path().write_text(
+        json.dumps({"export_folder": str(tmp_path), "downloads_folder": str(old_default)})
+    )
+    s = Settings.load()
+    assert s.export_path() == config.edits_dir()
+    assert s.downloads_path() == config.downloads_dir()
+
+
+def test_settings_upgrade_keeps_chosen_folders(tmp_path):
+    Settings.path().parent.mkdir(parents=True, exist_ok=True)
+    Settings.path().write_text(json.dumps({"downloads_folder": str(tmp_path)}))
+    s = Settings.load()
+    assert s.downloads_path() == tmp_path
+
+    # Once upgraded, an export folder set in Settings survives a restart.
+    s.export_folder = str(tmp_path)
+    s.save()
+    assert Settings.load().export_path() == tmp_path
 
 
 def test_find_url():
@@ -140,3 +167,64 @@ def test_playback_callback_fills_and_stops(tone):
     for _ in range(5):
         eng._callback(out, 512, None, None)
     assert eng.playing and 0 <= eng.position < 1000
+
+
+def test_default_folders():
+    s = Settings()
+    assert s.downloads_path() == config.music_dir()
+    assert s.export_path() == config.music_dir() / "Audio edits"
+
+
+def test_search(monkeypatch):
+    import yt_dlp
+
+    class Fake(FakeYDL):
+        def extract_info(self, url, download):
+            assert url == "scsearch10:some song" and not download
+            return {"entries": [{"url": "https://sc/x", "title": "X", "duration": 3}, None]}
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
+    found = downloader.search("some song", "SoundCloud")
+    assert [(r.url, r.title) for r in found] == [("https://sc/x", "X")]
+
+
+def test_save_keeps_dots_in_names(tone, tmp_path):
+    out = io.save(tone, tmp_path / "Song ft. Someone_edit")
+    assert out.name == "Song ft. Someone_edit.wav" and out.exists()
+    assert io.save(tone, tmp_path / "a.mp3").name == "a.wav"
+
+
+@pytest.mark.parametrize("codec,ext", [("aac", "m4a"), ("pcm_s16le", "flac")])
+def test_extract_audio_from_video(tone, tmp_path, codec, ext):
+    wav = io.save(tone, tmp_path / "in.wav")
+    video = tmp_path / "clip ft. me.mkv"
+    subprocess.run(
+        [
+            io.ffmpeg_path(),
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=64x64:d=1",
+            "-i",
+            str(wav),
+            "-c:v",
+            "mpeg4",
+            "-c:a",
+            codec,
+            "-shortest",
+            str(video),
+        ],
+        check=True,
+    )
+    first = io.extract_audio(video, tmp_path / "out")
+    second = io.extract_audio(video, tmp_path / "out")
+    assert first.name == f"clip ft. me.{ext}" and second.name == f"clip ft. me (2).{ext}"
+    assert io.load(first).frames > 40_000
+
+
+def test_batch_export_keeps_dots_in_names(tone, tmp_path):
+    preset = render.ExportPreset(name="t", fmt=io.ExportFormat.WAV)
+    result = exporter.run_export([exporter.ExportItem(tone, "Song ft. Someone")], preset, tmp_path)
+    assert result.paths[0].name == "Song ft. Someone.wav"
