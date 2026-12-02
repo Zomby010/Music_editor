@@ -103,7 +103,8 @@ def stubbed(monkeypatch, tmp_path):
 
 def _stub_audio_devices(monkeypatch):
     """Never open a real PortAudio stream: with no device the callback thread segfaults."""
-    import sounddevice as sd
+    import sys
+    import types
 
     class FakeStream:
         def __init__(self, *a, **k):
@@ -118,8 +119,14 @@ def _stub_audio_devices(monkeypatch):
         def close(self):
             pass
 
+    try:
+        import sounddevice as sd
+    except Exception:  # PortAudio can fail at import time on headless machines (e.g. CI)
+        sd = types.ModuleType("sounddevice")
+        sd.query_devices = lambda *a, **k: []  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "sounddevice", sd)
     for name in ("Stream", "InputStream", "OutputStream"):
-        monkeypatch.setattr(sd, name, FakeStream)
+        monkeypatch.setattr(sd, name, FakeStream, raising=False)
 
 
 def _stub_network(monkeypatch, tmp_path, audio):
