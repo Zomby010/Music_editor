@@ -196,7 +196,7 @@ class ExportDialog(QDialog):
         form.addRow("Name pattern", self.pattern)
 
         path_row = QHBoxLayout()
-        folder = settings.export_folder or str(Path.home())
+        folder = settings.export_path()
         self.path_edit = QLineEdit(str(Path(folder) / default_name))
         browse = QPushButton("Browse...")
         browse.clicked.connect(self._browse)
@@ -330,6 +330,14 @@ class ExportDialog(QDialog):
         for w in (self.bitrate, self.bitrate_label):
             w.setVisible(not lossless)
         regions = self.scope.currentData() == "regions"
+        # A folder for regions, a file name otherwise; swap the default when the scope changes.
+        if hasattr(self, "path_edit"):
+            folder = str(self.settings.export_path())
+            file = str(self.settings.export_path() / self.default_name)
+            if regions and self.path_edit.text() == file:
+                self.path_edit.setText(folder)
+            elif not regions and self.path_edit.text() == folder:
+                self.path_edit.setText(file)
         self.path_label.setText("Folder" if regions else "Save as")
         base = self._find(self.preset.currentData())
         self.note.setVisible(bool(base and base.platform_note))
@@ -368,9 +376,8 @@ class ExportDialog(QDialog):
         s.last_export_bitrate = int(self.bitrate.currentData())
         s.last_export_bit_depth = preset.bit_depth
         s.last_export_preset = str(self.preset.currentData() or "")
-        s.export_folder = str(path if scope == "regions" else path.parent)
         if preset.name == "Clipping editor":
-            s.handoff_folder = s.export_folder
+            s.handoff_folder = str(path if scope == "regions" else path.parent)
         s.save()
         return ExportChoice(scope, path, preset, self.metadata())
 
@@ -408,7 +415,7 @@ class BatchExportDialog(QDialog):
         self.preset.setCurrentIndex(max(0, last))
         form.addRow("Preset", self.preset)
         out_row = QHBoxLayout()
-        self.out_folder = QLineEdit(settings.export_folder or str(Path.home()))
+        self.out_folder = QLineEdit(str(settings.export_path()))
         pick_out = QPushButton("Browse...")
         pick_out.clicked.connect(lambda: self._pick(self.out_folder))
         out_row.addWidget(self.out_folder, 1)
@@ -437,7 +444,6 @@ class BatchExportDialog(QDialog):
         preset = self.presets[max(0, self.preset.currentIndex())]
         out = Path(self.out_folder.text()).expanduser()
         self.settings.last_export_preset = preset.name
-        self.settings.export_folder = str(out)
         self.settings.save()
         src = str(self.source.currentData())
         inp = Path(self.in_folder.text()).expanduser() if src == "folder" and self.in_folder.text() else None

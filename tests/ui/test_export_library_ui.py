@@ -187,3 +187,23 @@ def test_new_actions_present(window):
     for k in ("batch_export", "library", "library_add_folder", "check_updates"):
         assert k in window.actions_by_name
     assert window.dock_library in window.left_docks
+
+
+def test_clear_library(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    song = tmp_path / "song.wav"
+    song.write_bytes(b"x")
+    window.library.add(song)
+    window.library.add_folder(tmp_path)
+    panel = window.library_panel
+    panel.refresh()
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a: QMessageBox.StandardButton.No)
+    panel.clear_library()
+    assert window.library.count() == 1 and window.library.folders()
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a: QMessageBox.StandardButton.Yes)
+    panel.clear_library()
+    assert window.library.count() == 0 and window.library.folders() == []
+    assert panel.table.rowCount() == 0 and song.exists()

@@ -143,11 +143,11 @@ class SettingsDialog(QDialog):
         fo = QWidget()
         f = QFormLayout(fo)
         self.downloads = QLineEdit(str(settings.downloads_path()))
-        self.export = QLineEdit(settings.export_folder)
+        self.export = QLineEdit(str(settings.export_path()))
         self.cookies = QLineEdit(settings.cookies_file)
         self.cookies.setPlaceholderText("Optional: cookies.txt exported from your browser")
         f.addRow("Downloads", _path_row(self.downloads))
-        f.addRow("Exports", _path_row(self.export))
+        f.addRow("Audio edits", _path_row(self.export))
         f.addRow("Cookies file", _path_row(self.cookies, folder=False))
         tabs.addTab(fo, "Folders")
 

@@ -129,6 +129,29 @@ def fetch_info(url: str, cookies_file: Path | None = None) -> LinkInfo:
     return _info_from(url, data)
 
 
+# Sites yt-dlp can search by name. Other sites work by pasting a link.
+SEARCH_SOURCES = {"YouTube": "ytsearch", "SoundCloud": "scsearch"}
+
+
+def search(query: str, source: str = "YouTube", limit: int = 10) -> list[LinkInfo]:
+    """Search a site by name without downloading anything."""
+    import yt_dlp
+
+    opts = _base_opts()
+    opts.update({"extract_flat": "in_playlist", "noplaylist": False})
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            data = ydl.extract_info(f"{SEARCH_SOURCES[source]}{limit}:{query}", download=False)
+    except Exception as exc:  # noqa: BLE001
+        raise DownloadError(friendly_error(exc)) from exc
+    results = []
+    for entry in (data or {}).get("entries") or []:
+        url = str((entry or {}).get("webpage_url") or (entry or {}).get("url") or "")
+        if url.startswith("http"):
+            results.append(_info_from(url, entry))
+    return results
+
+
 def safe_filename(name: str, max_len: int = 120) -> str:
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .") or "download"
     return cleaned[:max_len]
@@ -169,6 +192,12 @@ def download(
             "restrictfilenames": False,
             "windowsfilenames": True,
             "writethumbnail": False,
+            # Keep the source's own codec (no re-encoding, so no quality loss), but put it in a
+            # plain audio file that music players recognise, with title and artist tags.
+            "postprocessors": [
+                {"key": "FFmpegExtractAudio", "preferredcodec": "best"},
+                {"key": "FFmpegMetadata", "add_metadata": True},
+            ],
         }
     )
     if req.start is not None or req.end is not None:
@@ -224,6 +253,11 @@ def add_to_history(result: DownloadResult, limit: int = 500) -> None:
     items.insert(0, entry)
     history_file().parent.mkdir(parents=True, exist_ok=True)
     history_file().write_text(json.dumps(items[:limit], indent=2), encoding="utf-8")
+
+
+def clear_history() -> None:
+    """Forget past downloads. The files themselves are not touched."""
+    history_file().unlink(missing_ok=True)
 
 
 # ----- updating yt-dlp -----

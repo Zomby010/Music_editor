@@ -5,7 +5,8 @@ split it into parts with AI, chop beats into new sounds, and export for a clip e
 
 The full plan and spec is in [docs/BUILD_PROMPT.md](docs/BUILD_PROMPT.md). All four build steps are in:
 the editor and downloader, AI splitting, making new sounds from beats, and export, library and installers.
-What changed in each version is in [docs/CHANGELOG.md](docs/CHANGELOG.md), and
+The full manual is [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md), with a short routine in
+[docs/DAILY_USE.md](docs/DAILY_USE.md). What changed in each version is in [docs/CHANGELOG.md](docs/CHANGELOG.md), and
 [docs/USER_GUIDE.md](docs/USER_GUIDE.md) has a checklist to try every feature.
 
 ![Editor, dark theme at 1366x768](docs/screenshots/dark_1366x768.png)
@@ -14,6 +15,8 @@ What changed in each version is in [docs/CHANGELOG.md](docs/CHANGELOG.md), and
 
 - **Get audio:** open audio or the sound from a video, or download from a link (YouTube, TikTok,
   Instagram, SoundCloud and anything yt-dlp supports) with a queue and history.
+  Search YouTube or SoundCloud by name, or save the sound of video files on your computer. Downloads
+  keep the source's quality and go to your Music folder; exports go to `Music/Audio edits`.
 - **Edit:** waveform and spectrogram, cut, copy, paste, trim, fades, gain, LUFS normalise, reverse, remove
   silence, markers and regions, unlimited undo, autosave and crash recovery.
 - **Split with AI:** vocals, drums, bass and more, drum parts, lead vs backing vocals, de-reverb, with an

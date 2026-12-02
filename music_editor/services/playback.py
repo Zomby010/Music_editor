@@ -128,8 +128,8 @@ class PlaybackEngine:
             import sounddevice as sd
 
             self._stream = sd.OutputStream(
-                samplerate=self._rate, channels=2, dtype="float32", callback=self._callback, latency="low"
-            )
+                samplerate=self._rate, channels=2, dtype="float32", callback=self._callback, latency=0.05
+            )  # "low" gives 2 ms blocks, which a busy interface thread cannot keep filled
             self._stream.start()  # type: ignore[attr-defined]
             self._stream_rate = self._rate
             self.device_error = None

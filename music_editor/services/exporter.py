@@ -91,7 +91,7 @@ def run_export(
         if cancel and cancel.is_set():
             break
         base = target_path(item, preset, folder, ctx)
-        path = unique(base.with_suffix("." + preset.fmt.value), taken)
+        path = unique(base.parent / f"{base.name}.{preset.fmt.value}", taken)  # names may contain dots
         if progress:
             progress(i / max(1, len(items)), f"Exporting {path.name}")
         result.before.append(render.loudness_report(item.audio))

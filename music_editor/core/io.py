@@ -102,6 +102,43 @@ def probe(path: Path) -> AudioInfo:
     )
 
 
+# Codecs that can be copied straight out of a video into an ordinary audio file.
+_COPY_EXTENSIONS = {
+    "aac": "m4a",
+    "alac": "m4a",
+    "mp3": "mp3",
+    "opus": "opus",
+    "vorbis": "ogg",
+    "flac": "flac",
+}
+
+
+def extract_audio(video: Path, out_dir: Path) -> Path:
+    """Save the sound of a video as its own file in `out_dir`, never overwriting anything.
+
+    The audio is copied as it is where possible (no quality loss); other codecs become FLAC.
+    """
+    video, out_dir = Path(video), Path(out_dir)
+    if not video.exists():
+        raise AudioIOError(f"File not found: {video}")
+    ext = _COPY_EXTENSIONS.get(probe(video).codec)
+    codec = "copy" if ext else "flac"
+    ext = ext or "flac"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{video.stem}.{ext}"
+    n = 2
+    while out.exists():
+        out = out_dir / f"{video.stem} ({n}).{ext}"
+        n += 1
+    args = [ffmpeg_path(), "-v", "error", "-nostdin", "-n", "-i", str(video), "-map", "0:a:0", "-vn"]
+    try:
+        _run([*args, "-c:a", codec, str(out)])
+    except AudioIOError:
+        out.unlink(missing_ok=True)
+        raise
+    return out
+
+
 def load(path: Path, sample_rate: int | None = None, channels: int | None = None) -> AudioBuffer:
     """Decode any supported file (including the audio of a video) to float32.
 
@@ -182,7 +219,11 @@ def save(buf: AudioBuffer, path: Path, options: ExportOptions | None = None) -> 
     opts = options or ExportOptions()
     path = Path(path)
     if path.suffix.lower() != "." + opts.fmt.value:
-        path = path.with_suffix("." + opts.fmt.value)
+        # Only swap a real audio extension; "Song ft. Someone" must keep its whole name.
+        if path.suffix.lower() in {"." + f.value for f in ExportFormat}:
+            path = path.with_suffix("." + opts.fmt.value)
+        else:
+            path = path.with_name(f"{path.name}.{opts.fmt.value}")
     path.parent.mkdir(parents=True, exist_ok=True)
     samples = (
         np.clip(buf.samples, -1.0, 1.0)
